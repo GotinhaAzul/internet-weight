@@ -1,0 +1,5 @@
+/llama.cpp/
+/qwen_expert_pager.so
+/.venv/
+/run-*/
+/__pycache__/

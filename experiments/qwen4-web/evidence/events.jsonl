@@ -1,0 +1,14 @@
+{"event": "dense_progress", "bytes": 514323232, "total": 3200524576, "seconds": 20.47722856500002}
+{"event": "dense_progress", "bytes": 1807491872, "total": 3200524576, "seconds": 42.88043784199999}
+{"event": "dense_progress", "bytes": 2526301216, "total": 3200524576, "seconds": 55.298976134999975}
+{"event": "dense_ready", "source_bytes": 3200524576, "seconds": 66.39486432399997, "pinned_layers": [39], "metadata": {"general.architecture": "qwen4exp", "qwen4exp.expert_count": 256, "qwen4exp.expert_used_count": 8, "qwen4exp.block_count": 41, "split.no": 0, "split.count": 2, "split.tensors.count": 912}}
+{"event": "launch", "turn": 1, "prompt": "The capital of France is", "tokens": 4, "cache_start_bytes": 0}
+{"event": "stdout", "text": " Paris", "seconds": 100.44002038500003, "turn": 1, "expert_bytes": 946872320}
+{"event": "expert_step", "turn": 1, "step": 0, "input_tokens": 5, "hits": 0, "misses": 975, "bytes": 946872320, "range_requests": 2413, "paging_s": 93.63678851400005, "layers": 39}
+{"event": "stdout", "text": ".", "seconds": 124.40842142600002, "turn": 1, "expert_bytes": 1024352256}
+{"event": "expert_step", "turn": 1, "step": 1, "input_tokens": 1, "hits": 230, "misses": 82, "bytes": 77479936, "range_requests": 246, "paging_s": 20.816008343000362, "layers": 39}
+{"event": "stdout", "text": " The", "seconds": 139.97107746300003, "turn": 1, "expert_bytes": 1141350400}
+{"event": "expert_step", "turn": 1, "step": 2, "input_tokens": 1, "hits": 190, "misses": 122, "bytes": 116998144, "range_requests": 358, "paging_s": 15.005384459000084, "layers": 39}
+{"event": "stdout", "text": " capital\n\n", "seconds": 155.88135209400002, "turn": 1, "expert_bytes": 1200660480}
+{"event": "expert_step", "turn": 1, "step": 3, "input_tokens": 1, "hits": 250, "misses": 62, "bytes": 59310080, "range_requests": 185, "paging_s": 12.970949674999474, "layers": 39}
+{"event": "summary", "turn": 1, "exit_code": 0, "errors": [], "stdout": "Paris. The capital", "all_paged_layers_observed": true, "core_source_bytes": 4401185056, "turn_expert_bytes": 1200660480, "turn_expert_hits": 670, "turn_expert_misses": 1241, "turn_range_requests": 3202, "turn_expert_wire_bytes": 1271914496, "cache_end_bytes": 1200660480, "peak_bytes": 5724315648, "swap_bytes": 0, "turn_s": 155.98973345700006, "end_to_end_s": 222.38494011900002}
