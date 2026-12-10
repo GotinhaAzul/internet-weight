@@ -159,3 +159,20 @@ A espera HTTP responde pela maior parte do TTFT. Os pedidos pequenos de embeddin
 ```sh
 OMP_NUM_THREADS=4 python engine.py generate --http-workers 8 --prefetch-next-layer --prefetch-depth 6 --prefetch-mib 1152 --decoder-page-mib 192 --head-page-rows 16384 --overlap-startup --embedding-mode merged --progress
 ```
+
+## Agrupamento dos pesos auxiliares
+
+O checkpoint oficial guarda três pesos auxiliares em intervalos contíguos. São a normalização final, a projeção das entradas por camada e a normalização dessa projeção. O ensaio fez as três variantes em ordem direta e inversa no mesmo endpoint, com verificação de SHA-256 de cada tensor. As variantes leram exatamente 55.055.872 bytes.
+
+| Agendamento | Requisições | Parede (s) |
+| --- | ---: | ---: |
+| Serial, como no caminho anterior | 3 | 64,25 / 59,89 |
+| Três intervalos concorrentes | 3 | 19,35 / 15,27 |
+| Intervalos contíguos unidos | 1 | 17,88 / 22,51 |
+
+A junção reduziu para um pedido com o mesmo payload. As amostras não apontam redução de tempo frente a três pedidos concorrentes. O perfil seguinte testa a junção antecipada, que ocupa um worker do mesmo pool enquanto os embeddings são lidos. O teste HTTP reduzido manteve os tokens e o total de bytes, economizou dois pedidos por passagem e confirmou o erro 404 da página auxiliar.
+
+```sh
+python bench_aux_head.py auxiliary
+python bench_aux_head.py head
+```
