@@ -81,34 +81,50 @@ def lib(path):
     g.ggml_row_size.argtypes=[C.c_int,C.c_int64]
     g.ggml_row_size.restype=C.c_size_t
     for name in ["dequantize_row_iq4_nl","dequantize_row_q4_0","dequantize_row_q5_K","dequantize_row_q6_K",
-                 "quantize_row_tq1_0_ref","quantize_row_q2_K_ref"]:
+                 "quantize_row_tq1_0_ref","quantize_row_q2_K_ref","quantize_row_q2_0_ref"]:
         fn=getattr(g,name)
         fn.argtypes=[C.c_void_p,C.c_void_p,C.c_int64]
         fn.restype=None
     return g
 
-def stage(library, fd, embed_q, workers):
+def stage(library, fd, embed_q, workers, hybrid=False):
     g=lib(library)
+    tq1=g.quantize_row_tq1_0_ref
+    q20=g.quantize_row_q2_0_ref
+    if helper:=os.environ.get("IW_TQ1_FIT_LIB"):
+        fit=C.CDLL(helper)
+        tq1=fit.iw_tq1_fit
+        q20=fit.iw_q20_fit
+        for fn in (tq1,q20):
+            fn.argtypes=[C.c_void_p,C.c_void_p,C.c_int64]
+            fn.restype=None
     iterator=pages(workers) if fd is not None else iter([page(0,16*M)])
     current=next(iterator); pos=0
     a,header_size,widths,tensors=parse(current)
     header=bytearray(current[:header_size])
     for off,k in widths:
-        struct.pack_into('<'+k,header,off,768)
+        if not hybrid:
+            struct.pack_into('<'+k,header,off,768)
     offsets=sorted(tensors,key=lambda t:t["off"])
     cursor=0
     for t in offsets:
         name=t["name"]; sh=t["shape"]; new=sh.copy(); q=t["q"]; new_type=q
         if name.endswith("ffn_down_exps.weight"):
             assert sh==[704,2816,128] and q in (2,20)
-            new[0]=768; new_type=34
+            if hybrid:
+                new_type=42
+            else:
+                new[0]=768; new_type=34
         elif name.endswith("ffn_gate_up_exps.weight"):
             assert sh==[2816,1408,128] and q==2
-            new[1]=1536;new_type=34
+            if not hybrid:
+                new[1]=1536
+            new_type=34
         elif name=="token_embd.weight":
             assert sh==[2816,262144] and q==14
-            new_type=embed_q
-        elif q==2 and sh[0]%256==0:
+            if not hybrid:
+                new_type=embed_q
+        elif not hybrid and q==2 and sh[0]%256==0:
             new_type=34
         t.update(new=new,new_type=new_type,out=cursor,
                  inc=g.ggml_row_size(q,sh[0])*math.prod(sh[1:]),
@@ -117,9 +133,9 @@ def stage(library, fd, embed_q, workers):
         struct.pack_into('<IQ',header,t["type_at"],new_type,cursor)
         cursor=align(cursor+t["outc"],a)
     outsize=header_size+cursor
-    if outsize>6_050_000_000:
+    if outsize>(7_200_000_000 if hybrid else 6_050_000_000):
         raise ValueError(f"transcode would exceed weight cap: {outsize}")
-    if fd is None: return {"bytes":outsize,"tensor_count":len(offsets)}
+    if fd is None: return {"bytes":outsize,"tensor_count":len(offsets),"tq1_scale":"squared-error" if helper else "absmax","scheme":"hybrid-q2-nopad" if hybrid else "compact-tq1"}
     if (avail:=available_memory()) is not None and avail<outsize+900*M:
         raise ValueError("not enough memory for bounded transcode and native backend")
     os.ftruncate(fd,outsize)
@@ -159,7 +175,7 @@ def stage(library, fd, embed_q, workers):
             down=new[0]!=sh[0]
             gate=new[1:]!=sh[1:]
             dequant={2:g.dequantize_row_q4_0,20:g.dequantize_row_iq4_nl,14:g.dequantize_row_q6_K}[orig]
-            quant={34:g.quantize_row_tq1_0_ref,10:g.quantize_row_q2_K_ref}[newq]
+            quant={34:tq1,10:g.quantize_row_q2_K_ref,42:q20}[newq]
             groups=sh[2]*2 if gate else 1
             rows=704 if gate else math.prod(sh[1:])
             step=min(256,max(1,2*M//(4*new[0])))
@@ -188,13 +204,14 @@ def stage(library, fd, embed_q, workers):
     while next_pos<SIZE:
         read(min(8*M,SIZE-next_pos))
     if dig.hexdigest()!=SHA: raise ValueError("source SHA-256 mismatch")
-    return {"bytes":outsize,"tensor_count":len(offsets)}
+    return {"bytes":outsize,"tensor_count":len(offsets),"tq1_scale":"squared-error" if helper else "absmax","scheme":"hybrid-q2-nopad" if hybrid else "compact-tq1"}
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--library",type=Path,required=True)
     p.add_argument("--embed-tq1",action="store_true")
     p.add_argument("--plan",action="store_true")
+    p.add_argument("--hybrid",action="store_true",help="diagnostic above 6 GB: keep official dense and embedding weights, no expert padding")
     p.add_argument("backend",nargs=argparse.REMAINDER)
     a=p.parse_args()
     if len(Path("/proc/swaps").read_text().splitlines())!=1:
@@ -204,7 +221,7 @@ def main():
     started=time.monotonic()
     fd=None if a.plan else os.memfd_create("internet-weight-gguf",os.MFD_CLOEXEC|os.MFD_ALLOW_SEALING)
     try:
-        result=stage(a.library,fd,34 if a.embed_tq1 else 10,1 if a.plan else 8)
+        result=stage(a.library,fd,34 if a.embed_tq1 else 10,1 if a.plan else 8,a.hybrid)
         print(json.dumps({"iw_event":"plan" if a.plan else "transcode_ready",**result,"cold_s":time.monotonic()-started}),flush=True)
         if a.plan: return
         fcntl.fcntl(fd,getattr(fcntl,"F_ADD_SEALS",1033),15)

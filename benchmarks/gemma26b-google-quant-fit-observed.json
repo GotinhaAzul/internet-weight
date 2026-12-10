@@ -1,0 +1,70 @@
+{
+  "source_revision": "d1c082be9cf3c8a514acf63b8761f4b41935842e",
+  "scope": "Observed results recovered from benchmark display; original local JSON logs were lost during VM reboot. Not a new run.",
+  "hybrid": {
+    "staged_weight_bytes": 6945649664,
+    "startup_s": 482.587124754,
+    "download_and_transcode_s": 481.571994052,
+    "estimated_peak_bytes": 7349765120,
+    "peak_backend_rss_bytes": 7316381696,
+    "swap_bytes": 0,
+    "weight_files_on_disk": 0,
+    "cpu_threads": 6,
+    "turns": [
+      {
+        "ttft_s": 1.463824371,
+        "prefill_s": 1.46103,
+        "decode_tok_s": 16.469173824
+      },
+      {
+        "ttft_s": 3.200950669,
+        "prefill_s": 3.193447,
+        "decode_tok_s": 14.600110961
+      }
+    ],
+    "arithmetic_sanity": "4",
+    "gate": [
+      {
+        "case": "arithmetic",
+        "response": "49"
+      },
+      {
+        "case": "lookup",
+        "response": "Perth"
+      },
+      {
+        "case": "followup",
+        "response": "Paris"
+      },
+      {
+        "case": "durability",
+        "response": "B"
+      },
+      {
+        "case": "idempotency",
+        "response": "A"
+      }
+    ],
+    "gate_correct": 5,
+    "gate_total": 5
+  },
+  "compact_fitted": {
+    "staged_weight_bytes": 5969246720,
+    "startup_s": 458.461194128,
+    "estimated_peak_bytes": 6348409344,
+    "turns": [
+      {
+        "ttft_s": 1.697856259,
+        "prefill_s": 1.694757,
+        "decode_tok_s": 22.11982515
+      },
+      {
+        "ttft_s": 2.642825886,
+        "prefill_s": 2.636732,
+        "decode_tok_s": 20.47033469
+      }
+    ],
+    "arithmetic_sanity_passed": false,
+    "open_turns_coherent": false
+  }
+}

@@ -77,6 +77,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("output",type=Path)
     p.add_argument("--backend",required=True)
+    p.add_argument("--google-hybrid",action="store_true")
     p.add_argument("--profile",choices=("gemma-e2b-q4","gemma-26b-maple","gemma-26b-full-experimental","gemma-26b-google-experimental"),default="gemma-e2b-q4")
     p.add_argument("--ranges",type=int)
     p.add_argument("--threads",type=int,default=4)
@@ -84,12 +85,15 @@ def main():
     a=p.parse_args()
     maple=a.profile=="gemma-26b-maple"
     google=a.profile=="gemma-26b-google-experimental"
+    hybrid=a.google_hybrid
+    if hybrid and not google:
+        p.error("--google-hybrid requires the Google profile")
     full=a.profile=="gemma-26b-full-experimental" or google
     prompt,followup=(PROMPT_EN,FOLLOWUP_EN) if google else (PROMPT,FOLLOWUP)
     model="gemma-4-26b-a4b-google-derived" if google else "gemma-4-26b-a4b-full-experimental" if full else (MAPLE_ALIAS if maple else E2B_ALIAS)
-    size=5_969_246_720 if google else 5_764_968_000 if full else (MAPLE_SIZE if maple else E2B_Q4_BYTES)
+    size=6_945_649_664 if hybrid else 5_969_246_720 if google else 5_764_968_000 if full else (MAPLE_SIZE if maple else E2B_Q4_BYTES)
     ranges=a.ranges if a.ranges is not None else (10 if maple else 4)
-    budget=6_400_000_000 if google else 6_350_000_000 if full else (5_500_000_000 if maple else RSS_LIMIT)
+    budget=7_500_000_000 if hybrid else 6_400_000_000 if google else 6_350_000_000 if full else (5_500_000_000 if maple else RSS_LIMIT)
     parent_rss=int(next(x.split()[1] for x in Path("/proc/self/status").read_text().splitlines() if x.startswith("VmRSS:")))*1024
     out=a.output.resolve()
     if out==ROOT or not out.is_relative_to(ROOT):
@@ -104,13 +108,13 @@ def main():
     if full:
         native=Path(a.backend).resolve()
         cmd=[sys.executable,str(ROOT/("official26_web_transcode.py" if google else "full26_web_transcode.py")),"--library",
-             str(native.parent/"libggml-base.so"),"--",str(native),
+             str(native.parent/"libggml-base.so"),*(["--hybrid"] if hybrid else []),"--",str(native),
              "--host","127.0.0.1","--port",str(port),"--alias",model,
              "-c","448","-t",str(a.threads),"-tb",str(a.threads),"-ngl","0","-np","1",
              "-b","64","-ub","32","--fit","off","--cache-ram","0","--no-repack",
              "--load-mode","mmap","--no-warmup","--reasoning","off"]
     (out/"command.json").write_text(json.dumps({"server":cmd,"prompts":[prompt,followup],"max_new_tokens":a.tokens},ensure_ascii=False,indent=2)+"\n")
-    report={"peak_rss_bytes":0,"swap_bytes":0,"process_limit_bytes":budget,"peak_budgeted_bytes":0,"model":model,"requests":[]}
+    report={"peak_rss_bytes":0,"swap_bytes":0,"process_limit_bytes":budget,"peak_budgeted_bytes":0,"model":model,"hybrid":hybrid,"requests":[]}
     stop=Event()
     started=monotonic()
 
@@ -174,7 +178,15 @@ def main():
                 timeline += [{"role":"assistant","content":item["text"]},{"role":"user","content":followup}]
             sanity=stream(base,[{"role":"user","content":("What is 2 + 2? Reply with just the number." if google else "Calcule 2 + 2. Responda somente com o número, sem texto.")}],8,out/"response-sanity.jsonl",model,google)
             report["sanity"]=sanity
-            if sanity["text"].strip().strip(".$")!="4":
+            report["arithmetic_passed"]=sanity["text"].strip().strip(".$")=="4"
+            if google:
+                from english_chat_gate import check
+                gate=check(base,model)
+                report["english_gate"]=gate
+                (out/"english-gate.json").write_text(json.dumps(gate,ensure_ascii=False,indent=2)+"\n")
+                if not gate["passed"]:
+                    raise ValueError(f"English functional gate failed: {gate['correct']}/{gate['total']}")
+            if not report["arithmetic_passed"]:
                 raise ValueError("arithmetic sanity did not match expected answer")
             report["verified"]=True
         except (OSError,ValueError,RuntimeError) as exc:
