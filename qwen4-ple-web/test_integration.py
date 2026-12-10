@@ -214,8 +214,9 @@ def check_platform(args, local, table, data, desired):
                 print(f"RELAY: {len(calls)} HTTP requests instead of {naive} individual ranges; identical logits.")
                 opts = ["--source", "web", "--origin", url, *flags]
                 cli = subprocess.run(prefix + ["run", *opts], capture_output=True, timeout=30)
-                assert require_ok(cli) == disk.stdout
-                print("LAUNCHER: same output from disk, resident RAM and remote table.")
+                hot = subprocess.run(prefix + ["run", *opts, "--backbone", "ram"], capture_output=True, timeout=30)
+                assert require_ok(cli) == require_ok(hot) == disk.stdout, (cli.stdout, hot.stdout, disk.stdout)
+                print("LAUNCHER: same output from disk, resident RAM and remote table (with mmap or RAM backbone).")
                 terminal_test(prefix + ["tui", *opts])
             finally:
                 server.shutdown()

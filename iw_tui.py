@@ -17,11 +17,11 @@ LABEL = {
     "path": "Arquivo / pasta", "origin": "Origem HTTP (opcional)", "prompt": "Prompt",
     "tokens": "Tokens", "threads": "Threads (auto se vazio)", "ram_mib": "Cache RAM (MiB)",
     "attention": "Atenção", "llama": "Binário llama-completion", "table": "Tabela PLE local",
-    "context": "Contexto", "gpu_layers": "Camadas GPU", "cpu_moe": "Camadas MoE na CPU",
+    "context": "Contexto", "backbone": "GGUF principal", "gpu_layers": "Camadas GPU", "cpu_moe": "Camadas MoE na CPU",
     "expert_cache": "Cache MoE GPU (MiB)",
 }
 DISPLAY = {"gemma": "Gemma 4 E4B", "qwen": "Qwen4 / GGUF", "web": "Web", "disk": "Disco",
-           "hybrid": "Disco + Web", "ram": "RAM", "cpu": "CPU", "gpu": "GPU"}
+           "hybrid": "Disco + Web", "mmap": "Disco (mmap)", "ram": "RAM", "cpu": "CPU", "gpu": "GPU"}
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\a]*(?:\a|\x1b\\)")
 
 
@@ -38,7 +38,8 @@ def fields(cfg):
         if cfg.source != "disk":
             names += ["origin"]
     else:
-        names += ["path", "llama", "context", "origin" if cfg.source == "web" else "table"]
+        names += ["path", "llama", "context"]
+        names += ["origin", "backbone"] if cfg.source == "web" else ["table"]
         if cfg.compute == "gpu":
             names += ["gpu_layers", "cpu_moe", "expert_cache"]
     return names
@@ -48,7 +49,7 @@ def choices(cfg, key):
     if key == "source":
         return ("web", "disk", "hybrid") if cfg.model == "gemma" else ("web", "disk", "ram")
     return {"model": ("gemma", "qwen"), "compute": ("cpu", "gpu"),
-            "attention": ("eager", "sdpa")}.get(key)
+            "attention": ("eager", "sdpa"), "backbone": ("mmap", "ram")}.get(key)
 
 
 def lines(text, width):

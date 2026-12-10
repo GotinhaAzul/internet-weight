@@ -39,6 +39,7 @@ class Config:
     attention: str = "eager"
     llama: str = "llama-completion"
     table: str = ""
+    backbone: str = "mmap"
     context: str = "2048"
     gpu_layers: str = "auto"
     cpu_moe: str = "0"
@@ -150,7 +151,9 @@ def command(cfg, *, action="generate"):
     if threads:
         cmd += ["-t", threads]
     if cfg.source == "web":
-        cmd += ["--ple", origin or QWEN_TABLE, "--load-mode", "mmap"]
+        if cfg.backbone not in ("mmap", "ram"):
+            raise ValueError("GGUF principal: escolha mmap ou ram")
+        cmd += ["--ple", origin or QWEN_TABLE, "--load-mode", "none" if cfg.backbone == "ram" else "mmap"]
     elif cfg.source == "ram":
         cmd += ["--load-mode", "none", "--lazy-mode", "off"]
     else:

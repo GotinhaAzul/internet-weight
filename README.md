@@ -31,7 +31,9 @@ não do tamanho do texto exibido.
 | llama.cpp | GGUF por mmap, PLE em demanda | GGUF residente; precisa caber na memória | Qwen4: GGUF principal local, somente tabela BF16 na web |
 | Gemma 4 E4B BF16 | safetensors e metadados locais | cache limitado em RAM, acima de disco, web ou híbrido | pesos por HTTP, com opção de cache persistente de uma parte |
 
-**CPU e GPU são escolhas independentes.** No llama.cpp, selecione GPU para
+**CPU e GPU são escolhas independentes.** Com a PLE remota do Qwen4,
+também dá para escolher o GGUF principal mapeado do disco ou residente na
+RAM (`--backbone ram`). No llama.cpp, selecione GPU para
 usar o binário compilado com esse backend; há controle de camadas na GPU,
 especialistas MoE na CPU e tamanho do cache de especialistas em VRAM. O
 Gemma por HTTP usa PyTorch; precisa das [dependências](requirements.txt) e,
