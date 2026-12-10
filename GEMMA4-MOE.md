@@ -68,3 +68,27 @@ python bench_moe.py results-moe baseline pipeline-8 pipeline-12 light-8
 ```
 
 Os resultados estão em [benchmarks/gemma4-moe-cold.json](benchmarks/gemma4-moe-cold.json).
+
+## Medir a geração depois do primeiro token
+
+```sh
+mkdir -p .tmp .hf .cache
+TMPDIR="$PWD/.tmp" HF_HOME="$PWD/.hf" XDG_CACHE_HOME="$PWD/.cache" \
+  python bench_moe.py results-decode --tokens 3 light-8 decode-common
+python validate_moe_trace.py results-decode/02-decode-common/trace.jsonl results-decode/verified.json
+```
+
+`decode_tokens_s` divide os tokens *depois* do primeiro pelo tempo
+entre o primeiro e o último; em uma geração de um token, o valor é nulo.
+O trace inclui tempo, bytes HTTP aceitos, quantidade de ranges e bytes de
+cache por intervalo. `checkpoint_bytes` no resumo do CLI é tráfego HTTP,
+não o tamanho completo dos shards; no evento final do trace o tamanho
+completo é separado de `http_bytes`.
+
+`--moe-common-cache-mib 4608` limita o cache de pesos comuns a 4,5 GiB de
+payload em RAM. Pesos não são escritos em disco e o cache é descartado no
+fim do processo. Sem a opção, o cache padrão não muda; ao combinar com
+`--ram-cache-mib`, esse segundo orçamento é só para especialistas.
+O limite não inclui buffers de leitura, KV, Python ou PyTorch. O perfil
+`decode-common-experts` adiciona 1 GiB para avaliar se os especialistas
+selecionados voltam a ser usados em tokens posteriores.

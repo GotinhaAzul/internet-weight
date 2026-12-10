@@ -24,8 +24,15 @@ for row in route:
     for span in row["ranges"]:
         sid, offset = divmod(span["virtual_start"], 1 << 44)
         expected[(shards[sid], offset, span["bytes"])] += 1
+expert_hits = Counter((row["shard"], row["start"], row["bytes"]) for row in events
+                      if row["event"] == "expert_ram_hit")
 exact = sum((observed & expected).values())
-missing = list((expected - observed).items())
+missing = list((expected - (observed + expert_hits)).items())
+samples = [row for row in events if row["event"] == "token"]
+if samples:
+    assert [row["token_id"] for row in samples] == end["generated_token_ids"], samples
+    assert sum(row["http_interval_bytes"] for row in samples) == end["http_bytes"], samples
+    assert sum(row["http_interval_requests"] for row in samples) == end["requests"], samples
 setup = [row["setup_s"] for row in http if "setup_s" in row]
 body = [row["body_s"] for row in http if "body_s" in row]
 payload = sum(row["bytes"] for row in http)
@@ -48,7 +55,9 @@ result = {
     "planned_expert_slice_reads": sum(expected.values()),
     "exact_http_matches_to_planned_expert_slices": exact,
     "expert_planned_payload_bytes": sum(row["selected_expert_bytes"] for row in route),
+    "exact_ram_hits_to_planned_expert_slices": sum((expert_hits & expected).values()),
     "missing_exact_range_matches": missing,
+    "tokens": samples,
 }
 a.output.write_text(json.dumps(result, indent=2) + "\n")
 print(json.dumps(result))

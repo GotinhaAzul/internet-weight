@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -13,6 +14,14 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from urllib.parse import urlsplit
 from unittest.mock import patch
+
+PROJECT = Path(__file__).resolve().parent
+PROJECT_TMP = PROJECT / ".tmp"
+PROJECT_TMP.mkdir(exist_ok=True)
+for name in ("TMPDIR", "TEMP", "TMP"):
+    os.environ[name] = str(PROJECT_TMP)
+os.environ["HF_HOME"] = str(PROJECT / ".hf")
+os.environ["XDG_CACHE_HOME"] = str(PROJECT / ".cache")
 
 import moe_weights
 
@@ -25,6 +34,7 @@ from transformers import Gemma4Config, Gemma4ForCausalLM, Gemma4TextConfig, PreT
 
 from engine import build_model
 from moe_weights import BLOCK, PREFIX, ShardedWeights
+from weight_sources import RamRanges
 
 
 def main():
@@ -44,8 +54,11 @@ def main():
     c._experts_implementation = "eager"
     ref = Gemma4ForCausalLM(c).to(torch.bfloat16).eval()
     with ExitStack() as stack, torch.inference_mode():
-        root = Path(stack.enter_context(TemporaryDirectory()))
-        run_dir = Path(stack.enter_context(TemporaryDirectory()))
+        root = Path(stack.enter_context(TemporaryDirectory(prefix="moe-fixture-", dir=PROJECT_TMP)))
+        run_dir = Path(stack.enter_context(TemporaryDirectory(prefix="moe-test-", dir=PROJECT_TMP)))
+        env = {**os.environ, "TMPDIR": str(run_dir), "TMP": str(run_dir), "TEMP": str(run_dir),
+               "HF_HOME": str(run_dir / "hf"), "XDG_CACHE_HOME": str(run_dir / "cache"),
+               "PYTHONDONTWRITEBYTECODE": "1"}
         Gemma4Config(text_config=c.to_dict(), eos_token_id=1).save_pretrained(root)
         tok.save_pretrained(root)
         partitions = [{}, {}]
@@ -105,12 +118,12 @@ def main():
         expected = ref.generate(**kwargs)
         trace = run_dir/"raw.jsonl"
         cli = subprocess.run(
-            [sys.executable, str(Path(__file__).with_name("engine.py").resolve()), "generate",
+            [sys.executable, str(PROJECT/"engine.py"), "generate",
              "--moe", "--base-url", base, "--trace-jsonl", str(trace), "--raw-prompt",
              "--prompt", "hello", "--max-new-tokens", "2", "--threads", "2",
              "--prefetch-next-layer", "--overlap-startup", "--moe-rolling",
              "--moe-head-prefetch-mib", "384"], cwd=run_dir,
-            capture_output=True, text=True, timeout=90)
+            env=env, capture_output=True, text=True, timeout=90)
         assert cli.returncode == 0, cli.stderr
         stats = next(json.loads(line) for line in cli.stderr.splitlines() if line.startswith("{"))
         assert stats["token_ids"] == expected.sequences[0, 1:].tolist(), stats
@@ -143,14 +156,45 @@ def main():
         assert not list(run_dir.glob("**/*.safetensors"))
         print(f"CLI: {len(routes)} routed layer passes; same token IDs {stats['token_ids']}; exactly selected expert ranges over HTTP 206.")
 
+        requests.clear()
+        cached_trace = run_dir/"cached.jsonl"
+        cached = subprocess.run(
+            [sys.executable, str(PROJECT/"engine.py"), "generate",
+             "--moe", "--base-url", base, "--trace-jsonl", str(cached_trace), "--raw-prompt",
+             "--prompt", "hello", "--max-new-tokens", "2", "--threads", "2",
+             "--prefetch-next-layer", "--overlap-startup", "--moe-rolling",
+             "--moe-head-prefetch-mib", "384", "--moe-common-cache-mib", "1"], cwd=run_dir,
+            env=env, capture_output=True, text=True, timeout=90)
+        assert cached.returncode == 0, cached.stderr
+        stats = next(json.loads(line) for line in cached.stderr.splitlines() if line.startswith("{"))
+        assert stats["token_ids"] == expected.sequences[0, 1:].tolist()
+        cached_rows = [json.loads(line) for line in cached_trace.read_text().splitlines()]
+        samples = [row for row in cached_rows if row["event"] == "token"]
+        assert len(samples) == len(expected.scores) == 2, samples
+        assert [row["token_id"] for row in samples] == stats["token_ids"]
+        assert samples[0]["interval_s"] is None and samples[1]["interval_s"] > 0
+        assert abs(stats["decode_tokens_s"] * samples[1]["interval_s"] - 1) < 1e-9
+        assert sum(row["http_interval_bytes"] for row in samples) == stats["checkpoint_bytes"]
+        assert 0 < stats["common_ram_cache_bytes"] <= 1024**2
+        assert samples[1]["ram_hit_interval_bytes"] > 0
+        assert samples[1]["http_interval_bytes"] < stats["checkpoint_bytes"]-samples[1]["http_interval_bytes"]
+        again = Counter(requests)
+        assert all(again[key] == count for key, count in needed.items()), "expert traffic changed"
+        assert sum(again.values()) < sum(observed.values()), "shared pages were not reused"
+        assert not list(run_dir.glob("**/*.safetensors"))
+        print(f"Common RAM: {sum(observed.values())} -> {sum(again.values())} actual requests, "
+              f"same experts and tokens; decode measured only after first token.")
+
         weights = ShardedWeights(base)
+        weights.common_ram_cache = RamRanges(1024**2)
         with ThreadPoolExecutor(max_workers=4) as pool, ThreadPoolExecutor(max_workers=2) as hp:
             model = build_model(c, weights, pool, 4, prefetch=True, moe_rolling=True,
                                 moe_head_bytes=384*1024**2, head_pool=hp)
             actual = model.generate(**kwargs)
         assert len(actual.scores) == len(expected.scores)
         assert all(torch.equal(a, b) for a, b in zip(actual.scores, expected.scores)), "MoE logits differ"
-        print("Reference: all scores match bit-for-bit with the resident Transformers model.")
+        assert weights.common_ram_cache.hit_bytes > 0
+        print("Reference: cached and resident Transformers logits match bit-for-bit.")
 
         manifest = {}
         for name, data in content.items():

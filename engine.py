@@ -256,7 +256,9 @@ def load_startup(base_url, workers, progress=False, overlap=False, checkpoint=No
     metadata_start = time.perf_counter()
     from transformers import AutoConfig, AutoTokenizer
     files = ("config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja")
-    with TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=workers) as pool:
+    project_tmp = Path(__file__).resolve().parent / ".tmp"
+    project_tmp.mkdir(exist_ok=True)
+    with TemporaryDirectory(prefix="metadata-", dir=project_tmp) as tmp, ThreadPoolExecutor(max_workers=workers) as pool:
         def download(filename):
             destination = Path(tmp, filename)
             with urlopen(f"{base_url.rstrip('/')}/{filename}", timeout=90) as response:
@@ -585,6 +587,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
         profile.update(moe_passes=0, moe_unique_experts=0, moe_expert_bytes=0,
                        moe_expert_wait_s=0.0, moe_expert_compute_s=0.0)
         expert_keys = ("gate_up_proj", "down_proj")
+        read_expert = getattr(weights, "read_expert", weights.read)
 
         def routed_forward(layer_number, expert_module):
             prefix = f"layers.{layer_number}.experts."
@@ -617,7 +620,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                 # original increasing expert ID order for parity in BF16.
                 def expert_page(job):
                     _, _, lo, hi, shape, kind = job
-                    return decode(fetch(lo, hi), shape, kind).squeeze(0)
+                    return decode(read_expert(lo, hi-lo), shape, kind).squeeze(0)
                 wait_s = compute_s = 0.0
                 def scheduled_pages():
                     # No barriers between waves: keep up to two tasks per
@@ -739,6 +742,8 @@ def main():
     cli.add_argument("--raw-prompt", action="store_true", help="Tokenize text directly without a chat template")
     cli.add_argument("--checkpoint", type=Path, help="Read model.safetensors and metadata from this directory (offline)")
     cli.add_argument("--ram-cache-mib", type=int, default=0, help="Keep up to this many MiB of exact pages in RAM")
+    cli.add_argument("--moe-common-cache-mib", type=int, default=0,
+                     help="Reserve this much RAM for shared MoE weights; --ram-cache-mib then caches experts only")
     cli.add_argument("--device", default="cpu", help="Compute device: cpu, cuda, or cuda:N")
     cli.add_argument("--attention", choices=("eager", "sdpa"), default="eager")
     cli.add_argument("--threads", type=int, help="PyTorch CPU intra-op threads")
@@ -770,7 +775,7 @@ def main():
             cli.error("MoE currently supports web reads and the optional RAM cache only")
         if args.base_url == BASE_URL:
             args.base_url = MOE_BASE
-    elif args.trace_jsonl or args.moe_http2 or args.moe_fast_header or args.moe_rolling or args.moe_head_prefetch_mib:
+    elif args.trace_jsonl or args.moe_http2 or args.moe_fast_header or args.moe_rolling or args.moe_head_prefetch_mib or args.moe_common_cache_mib:
         cli.error("MoE paging options require --moe")
     if args.moe_fast_header and args.base_url != MOE_BASE:
         cli.error("--moe-fast-header requires the pinned official checkpoint")
@@ -782,12 +787,14 @@ def main():
         cli.error("probe does not use a hybrid cache")
     if args.checkpoint is not None and (args.cache_dir or args.base_url != BASE_URL):
         cli.error("--checkpoint is offline; don't combine it with an HTTP URL or a hybrid cache")
-    if args.ram_cache_mib < 0 or args.threads is not None and args.threads < 1:
+    if min(args.ram_cache_mib, args.moe_common_cache_mib) < 0 or args.threads is not None and args.threads < 1:
         cli.error("invalid RAM cache or thread count")
     if not re.fullmatch(r"cpu|cuda(?::[0-9]+)?", args.device):
         cli.error("device must be cpu, cuda or cuda:N")
     if args.max_new_tokens < 1:
         cli.error("--max-new-tokens must be positive")
+    if args.moe_common_cache_mib and args.action != "generate":
+        cli.error("--moe-common-cache-mib requires generate")
     started = time.perf_counter()
     if args.action == "probe":
         w = (ShardedWeights(args.base_url, trace=args.trace_jsonl, telemetry=event if LIVE else None, http2=args.moe_http2, fast_header=args.moe_fast_header)
@@ -825,6 +832,9 @@ def main():
             w.local_cache = WeightCache(args.cache_dir, w)
         if args.ram_cache_mib:
             w.ram_cache = RamRanges(args.ram_cache_mib * 1024**2)
+        if args.moe_common_cache_mib:
+            w.common_ram_cache = RamRanges(args.moe_common_cache_mib * 1024**2)
+        caches = [c for c in (w.ram_cache, getattr(w, "common_ram_cache", None)) if c is not None]
         step("tokenize")
         tokenize_started = time.perf_counter()
         if args.raw_prompt:
@@ -846,21 +856,35 @@ def main():
             text_streamer = None
 
         class TokenTiming:
-            first = None
-            calls = 0
+            def __init__(self):
+                self.last = None
+                self.calls = 0
+                self.samples = []
+                self.bytes = 0
+                self.requests = 0
+                self.hit_bytes = 0
 
             def put(self, tokens):
                 # Transformers sends the prompt first, then one token per call.
-                now = time.perf_counter()
-                if self.calls == 1:
-                    self.first = now
-                if self.calls and LIVE:
-                    event("token", generated_tokens=self.calls, token_id=int(tokens.flatten()[0]),
-                          ttft_s=self.first - started,
-                          live_tokens_s=(self.calls-1)/max(now-self.first, 1e-6),
-                          checkpoint_bytes=w.bytes_read, range_requests=w.requests,
+                if self.calls:
+                    now = time.perf_counter()
+                    hit_bytes = sum(c.hit_bytes for c in caches)
+                    sample = dict(generated_tokens=self.calls, token_id=int(tokens.flatten()[0]),
+                                  from_start_s=now-started,
+                                  interval_s=None if self.last is None else now-self.last,
+                                  checkpoint_bytes=w.bytes_read, range_requests=w.requests,
+                                  http_interval_bytes=w.bytes_read-self.bytes,
+                                  http_interval_requests=w.requests-self.requests,
+                                  ram_hit_interval_bytes=hit_bytes-self.hit_bytes)
+                    self.samples.append(sample)
+                    self.last, self.bytes, self.requests, self.hit_bytes = now, w.bytes_read, w.requests, hit_bytes
+                    ttft = self.samples[0]["from_start_s"]
+                    if args.moe:
+                        w.record("token", **sample)
+                    event("token", **sample, ttft_s=ttft,
+                          live_tokens_s=(self.calls-1)/max(sample["from_start_s"]-ttft, 1e-6),
                           local_checkpoint_bytes=w.local_bytes,
-                          ram_hits=w.ram_cache.hits if w.ram_cache else 0,
+                          ram_hits=sum(c.hits for c in caches),
                           peak_vram_bytes=torch.cuda.max_memory_allocated(device)
                           if device.type == "cuda" else 0)
                 self.calls += 1
@@ -903,18 +927,29 @@ def main():
             if sys.platform != "darwin":
                 peak *= 1024
         generated = out[0, ids.shape[1]:].tolist()
-        ram = w.ram_cache
+        if not timing.samples or len(timing.samples) != count:
+            raise RuntimeError("Generation did not emit the expected token samples")
+        ttft = timing.samples[0]["from_start_s"]
+        decode_s = timing.samples[-1]["from_start_s"] - ttft
+        decode = dict(ttft_s=ttft, decode_s=decode_s,
+                      decode_tokens_s=(count-1)/decode_s if decode_s > 0 else None,
+                      inter_token_s=[sample["interval_s"] for sample in timing.samples[1:]])
+        common = getattr(w, "common_ram_cache", None)
+        ram_stats = dict(ram_cache_bytes=sum(c.resident for c in caches),
+                         ram_hit_bytes=sum(c.hit_bytes for c in caches),
+                         ram_hits=sum(c.hits for c in caches),
+                         common_ram_cache_bytes=common.resident if common else 0,
+                         common_ram_hit_bytes=common.hit_bytes if common else 0)
         if args.moe:
             w.record("complete", generated_token_ids=generated, elapsed_s_total=elapsed,
                      peak_rss_bytes=peak, checkpoint_bytes=w.checkpoint_bytes,
-                     http_bytes=w.bytes_read, requests=w.requests, **profile)
-        print(json.dumps(dict(token_ids=generated, ttft_s=timing.first-started,
+                     http_bytes=w.bytes_read, requests=w.requests, **decode, **ram_stats, **profile)
+        print(json.dumps(dict(token_ids=generated, **decode,
                               end_to_end_tokens_s=count/elapsed, peak_rss_bytes=peak,
                               peak_vram_bytes=torch.cuda.max_memory_allocated(device) if device.type == "cuda" else 0,
                               device=str(device), attention=args.attention,
                               weight_source="disk" if w.disk else "hybrid" if args.cache_dir else "web",
-                              ram_cache_bytes=ram.resident if ram else 0,
-                              ram_hit_bytes=ram.hit_bytes if ram else 0, ram_hits=ram.hits if ram else 0,
+                              **ram_stats,
                               checkpoint_bytes=w.bytes_read, range_requests=w.requests,
                               local_checkpoint_bytes=w.local_bytes, local_range_reads=w.local_reads,
                               local_cache_fallbacks=w.local_fallbacks,

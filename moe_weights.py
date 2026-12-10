@@ -32,6 +32,7 @@ class ShardedWeights:
         self.bytes_read = self.requests = self.http_setup_s = self.http_body_s = 0
         self.local_bytes = self.local_reads = self.local_fallbacks = 0
         self.disk = self.local_cache = self.ram_cache = None
+        self.common_ram_cache = None
         self.inflight = self.received = 0
         self.last_live = 0
         self.handles = {}
@@ -197,7 +198,7 @@ class ShardedWeights:
                 self.last_live = now
                 self.event("io", web_received_bytes=self.received, web_inflight=self.inflight,
                            range_requests=self.requests, local_checkpoint_bytes=0,
-                           ram_hits=self.ram_cache.hits if self.ram_cache else 0)
+                           ram_hits=sum(c.hits for c in (self.ram_cache, self.common_ram_cache) if c is not None))
 
     def _range(self, shard, start, length):
         size, endpoint = self.handles[shard]
@@ -251,16 +252,25 @@ class ShardedWeights:
         finally:
             self._traffic(inflight=-1, force=True)
 
+    def read_expert(self, start, length):
+        return self._read_cached(start, length, self.ram_cache, expert=True)
+
     def read(self, start, length):
+        cache = self.common_ram_cache if self.common_ram_cache is not None else self.ram_cache
+        return self._read_cached(start, length, cache)
+
+    def _read_cached(self, start, length, cache, *, expert=False):
         i, offset = divmod(start, BLOCK)
         key = start, length
-        if self.ram_cache is not None:
-            raw = self.ram_cache.get(key)
+        if cache is not None:
+            raw = cache.get(key)
             if raw is not None:
+                if expert and self.trace is not None:
+                    self.record("expert_ram_hit", shard=self.shards[i], start=offset, bytes=length)
                 return raw
         raw = self._range(self.shards[i], offset, length)
-        if self.ram_cache is not None:
-            self.ram_cache.put(key, raw)
+        if cache is not None:
+            cache.put(key, raw)
         return raw
 
     def span(self, name, first=None, count=None):
