@@ -1,5 +1,6 @@
 """Local text inference with demand-paged Gemma 4 weights."""
 import argparse
+from contextlib import nullcontext
 import hashlib
 import hmac
 from concurrent.futures import ThreadPoolExecutor
@@ -231,13 +232,13 @@ def embedding_ranges(weights, keys, indices, merge=False):
             yield key, members
 
 
-def load_startup(base_url, workers, progress=False, overlap=False, checkpoint=None, moe=False, trace=None, moe_http2=False):
+def load_startup(base_url, workers, progress=False, overlap=False, checkpoint=None, moe=False, trace=None, moe_http2=False, moe_fast_header=False):
     """Use local metadata in disk mode; no network or Hub cache is needed."""
     started = time.perf_counter()
 
     def header():
         begin = time.perf_counter()
-        weights = (ShardedWeights(base_url, trace=trace, telemetry=event if LIVE else None, http2=moe_http2)
+        weights = (ShardedWeights(base_url, trace=trace, telemetry=event if LIVE else None, http2=moe_http2, fast_header=moe_fast_header)
                    if moe else Weights(base_url, progress=progress, checkpoint=checkpoint))
         return weights, time.perf_counter() - begin
 
@@ -281,7 +282,7 @@ def load_startup(base_url, workers, progress=False, overlap=False, checkpoint=No
 
 def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefetch_depth=1, page_bytes=MAX_PAGE, head_rows=8192,
                 prefetch_bytes=MAX_PREFETCH_BYTES, embedding_mode="separate", prefetch_auxiliary=False, profile=None, cache_plan=None,
-                device="cpu", attention="eager"):
+                device="cpu", attention="eager", moe_rolling=False, moe_head_bytes=0, head_pool=None):
     import torch
     from transformers import Gemma4ForCausalLM
 
@@ -411,18 +412,38 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
 
         model.model.register_forward_pre_hook(prepare_embeddings, with_kwargs=True)
 
+    head_futures = {}
+    head_started = False
+    def head_chunk(i):
+        return tensor("embed_tokens.weight", i, min(head_rows, config.vocab_size-i))
+
+    def start_head():
+        nonlocal head_started
+        if head_started or head_pool is None:
+            return
+        head_started = True
+        budget = moe_head_bytes
+        for row in range(0, config.vocab_size, head_rows):
+            lo, hi, *_ = weights.span("embed_tokens.weight", row, min(head_rows, config.vocab_size-row))
+            if hi-lo > budget:
+                break
+            budget -= hi-lo
+            head_futures[row] = head_pool.submit(head_chunk, row)
+        profile["moe_head_prefetch_payload_bytes"] = moe_head_bytes - budget
+
     def head(hidden):
-        key = "embed_tokens.weight"
         rows = config.vocab_size
         parts = []
         step = head_rows
-
-        def chunk(i):
-            return tensor(key, i, min(step, rows - i))
+        profile["moe_head_prefetch_ready"] = sum(f.done() and f.exception() is None for f in head_futures.values())
 
         for start in range(0, rows, step * workers):
             offsets = range(start, min(rows, start + step * workers), step)
-            results = iter(parallel(chunk, offsets))
+            if head_futures:
+                batch_futures = [head_futures.pop(i, None) or pool.submit(head_chunk, i) for i in offsets]
+                results = (item.result() for item in batch_futures)
+            else:
+                results = iter(parallel(head_chunk, offsets))
             for row in offsets:
                 detail = f"Bloco {row // step + 1}/{math.ceil(rows / step)}"
                 event("phase", phase="logits_wait", detail=detail)
@@ -490,6 +511,8 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
         def load(*_):
             nonlocal began_compute
             step("weights", detail)
+            if layer and head_pool is not None and int(layer[1]) == config.num_hidden_layers // 3:
+                start_head()
             if prefetch and layer and prefetch_depth > 1:
                 fill(int(layer[1]))
             upcoming = pending.pop(group, None)
@@ -596,22 +619,41 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                     _, _, lo, hi, shape, kind = job
                     return decode(fetch(lo, hi), shape, kind).squeeze(0)
                 wait_s = compute_s = 0.0
-                expert_window = max(1, workers//2)
-                for start in range(0, len(expert_ids), expert_window):
-                    stop = min(len(expert_ids), start+expert_window)
-                    result_pages = iter(parallel(expert_page, ranges[2*start:2*stop]))
-                    for idx in expert_ids[start:stop]:
-                        begin_wait = time.perf_counter()
-                        up = place(next(result_pages))
-                        down = place(next(result_pages))
-                        begin_compute = time.perf_counter()
-                        wait_s += begin_compute-begin_wait
-                        top_pos, token_pos = torch.where((ids == idx).T)
-                        gate, value = torch.nn.functional.linear(hidden[token_pos], up).chunk(2, dim=-1)
-                        value = torch.nn.functional.linear(expert_module.act_fn(gate)*value, down)
-                        value = value*gates[token_pos, top_pos, None]
-                        result.index_add_(0, token_pos, value.to(result.dtype))
-                        compute_s += time.perf_counter()-begin_compute
+                def scheduled_pages():
+                    # No barriers between waves: keep up to two tasks per
+                    # worker queued, but consume in BF16 reference order.
+                    jobs = iter(ranges)
+                    ready = deque(pool.submit(expert_page, j) for j in islice(jobs, workers*2))
+                    while ready:
+                        value = ready.popleft().result()
+                        extra = next(jobs, None)
+                        if extra is not None:
+                            ready.append(pool.submit(expert_page, extra))
+                        yield value
+
+                def scheduled_experts():
+                    if moe_rolling and pool is not None:
+                        pages = scheduled_pages()
+                        yield from ((idx, pages) for idx in expert_ids)
+                        return
+                    window = max(1, workers//2)
+                    for start in range(0, len(expert_ids), window):
+                        stop = min(len(expert_ids), start + window)
+                        pages = iter(parallel(expert_page, ranges[2*start:2*stop]))
+                        yield from ((idx, pages) for idx in expert_ids[start:stop])
+
+                for idx, result_pages in scheduled_experts():
+                    begin_wait = time.perf_counter()
+                    up = place(next(result_pages))
+                    down = place(next(result_pages))
+                    begin_compute = time.perf_counter()
+                    wait_s += begin_compute-begin_wait
+                    top_pos, token_pos = torch.where((ids == idx).T)
+                    gate, value = torch.nn.functional.linear(hidden[token_pos], up).chunk(2, dim=-1)
+                    value = torch.nn.functional.linear(expert_module.act_fn(gate)*value, down)
+                    value = value*gates[token_pos, top_pos, None]
+                    result.index_add_(0, token_pos, value.to(result.dtype))
+                    compute_s += time.perf_counter()-begin_compute
                 profile["moe_passes"] += 1
                 profile["moe_unique_experts"] += len(expert_ids)
                 profile["moe_expert_bytes"] += expert_bytes
@@ -689,6 +731,10 @@ def main():
     cli.add_argument("--base-url", default=BASE_URL, help="Static HTTP directory for the same checkpoint")
     cli.add_argument("--moe", action="store_true", help="Use the official Gemma 4 26B A4B sharded checkpoint")
     cli.add_argument("--moe-http2", action="store_true", help="Reuse pooled HTTP/2 connections (requires httpx[http2])")
+    cli.add_argument("--moe-fast-header", action="store_true", help="Fetch both verified pinned headers in parallel")
+    cli.add_argument("--moe-rolling", action="store_true", help="Pipeline selected expert reads across worker waves")
+    cli.add_argument("--moe-head-prefetch-mib", type=int, choices=(0, 384, 768, 1152), default=0,
+                     help="Optional bounded output-projection lookahead in host RAM")
     cli.add_argument("--trace-jsonl", help="MoE: new file for raw HTTP and routing records")
     cli.add_argument("--raw-prompt", action="store_true", help="Tokenize text directly without a chat template")
     cli.add_argument("--checkpoint", type=Path, help="Read model.safetensors and metadata from this directory (offline)")
@@ -696,7 +742,7 @@ def main():
     cli.add_argument("--device", default="cpu", help="Compute device: cpu, cuda, or cuda:N")
     cli.add_argument("--attention", choices=("eager", "sdpa"), default="eager")
     cli.add_argument("--threads", type=int, help="PyTorch CPU intra-op threads")
-    cli.add_argument("--http-workers", type=int, choices=range(1, 9), default=4)
+    cli.add_argument("--http-workers", type=int, choices=range(1, 17), default=4)
     cli.add_argument("--progress", action="store_true")
     cli.add_argument("--stream", action="store_true", help="Print generated text as it becomes available")
     cli.add_argument("--cache-dir", help="Explicit directory for the optional hybrid weight cache")
@@ -724,8 +770,10 @@ def main():
             cli.error("MoE currently supports web reads and the optional RAM cache only")
         if args.base_url == BASE_URL:
             args.base_url = MOE_BASE
-    elif args.trace_jsonl or args.moe_http2:
-        cli.error("--trace-jsonl and --moe-http2 require --moe")
+    elif args.trace_jsonl or args.moe_http2 or args.moe_fast_header or args.moe_rolling or args.moe_head_prefetch_mib:
+        cli.error("MoE paging options require --moe")
+    if args.moe_fast_header and args.base_url != MOE_BASE:
+        cli.error("--moe-fast-header requires the pinned official checkpoint")
     if args.action == "warm" and (not args.cache_dir or not math.isfinite(args.cache_mib) or args.cache_mib * 1024**2 < 1):
         cli.error("warm requires --cache-dir and a positive --cache-mib")
     if args.action != "generate" and (args.ram_cache_mib or args.device != "cpu" or args.threads):
@@ -742,7 +790,7 @@ def main():
         cli.error("--max-new-tokens must be positive")
     started = time.perf_counter()
     if args.action == "probe":
-        w = (ShardedWeights(args.base_url, trace=args.trace_jsonl, telemetry=event if LIVE else None, http2=args.moe_http2)
+        w = (ShardedWeights(args.base_url, trace=args.trace_jsonl, telemetry=event if LIVE else None, http2=args.moe_http2, fast_header=args.moe_fast_header)
              if args.moe else Weights(args.base_url, progress=args.progress, checkpoint=args.checkpoint))
         data, shape, dtype = w.slice("embed_tokens.weight", args.row, 1)
         print(json.dumps(dict(row=args.row, shape=shape, dtype=dtype, sha256=hashlib.sha256(data).hexdigest())))
@@ -761,7 +809,7 @@ def main():
         step("metadata")
         w, cfg, tokenizer, startup = load_startup(
             args.base_url, args.http_workers, args.progress, args.overlap_startup, checkpoint=args.checkpoint,
-            moe=args.moe, trace=args.trace_jsonl, moe_http2=args.moe_http2)
+            moe=args.moe, trace=args.trace_jsonl, moe_http2=args.moe_http2, moe_fast_header=args.moe_fast_header)
         if args.action == "warm":
             step("warm")
             ranges = []
@@ -827,12 +875,14 @@ def main():
         model_started = time.perf_counter()
         profile = {}
         step("build")
-        with ThreadPoolExecutor(max_workers=args.http_workers) as pool, torch.inference_mode():
+        head_context = ThreadPoolExecutor(max_workers=2) if args.moe_head_prefetch_mib else nullcontext()
+        with ThreadPoolExecutor(max_workers=args.http_workers) as pool, head_context as head_pool, torch.inference_mode():
             model = build_model(cfg.text_config, w, pool, args.http_workers,
                                 prefetch=args.prefetch_next_layer, prefetch_depth=args.prefetch_depth,
                                 page_bytes=args.decoder_page_mib * 1024**2, head_rows=args.head_page_rows,
                                 prefetch_bytes=args.prefetch_mib * 1024**2, embedding_mode=args.embedding_mode, prefetch_auxiliary=args.prefetch_auxiliary,
-                                profile=profile, device=device, attention=args.attention)
+                                profile=profile, device=device, attention=args.attention, moe_rolling=args.moe_rolling,
+                                moe_head_bytes=args.moe_head_prefetch_mib*1024**2, head_pool=head_pool)
             generation_started = time.perf_counter()
             event("prefill")
             if args.progress:

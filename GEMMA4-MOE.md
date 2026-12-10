@@ -39,3 +39,32 @@ podem ativar mais especialistas diferentes por camada.
 - `python test_moe.py` faz o A/B local reduzido contra Transformers
   residente e verifica que o servidor HTTP não recebeu faixas de
   especialistas não selecionados.
+
+## Otimizações medidas no primeiro token
+
+O modo rápido combina:
+
+- Um único Range para cada cabeçalho fixado pelo SHA-256, com os dois pedidos em paralelo.
+- Fila contínua de páginas dos especialistas, sem trocar a ordem de acumulação BF16.
+- Antecipação opcional da projeção de saída em RAM, sem gravar pesos. O orçamento limita o payload antecipado, não o pico total do processo.
+
+Processos novos e sequenciais na mesma sessão de teste; prompts e token de saída iguais.
+O checkpoint inteiro não foi baixado. A verificação reconciliou as 480 faixas de especialistas em cada execução válida.
+
+| Perfil | Primeiro token | Pico de RAM do processo | Espera da projeção |
+|---|---:|---:|---:|
+| `baseline` | 198,99 s | 1,61 GiB | 27,27 s |
+| `pipeline-8` | 178,37 s | 2,15 GiB | 13,83 s |
+| `pipeline-12` | 211,58 s | 2,24 GiB | 23,72 s |
+| `light-8` | 181,35 s | 1,59 GiB | 27,28 s |
+
+Subir de 8 para 12 workers piorou o total nesta rodada. A espera por pesos densos subiu de 21,16 s para 52,50 s, embora a espera pelos especialistas tenha caído.
+
+O mais rápido **nesta sessão** foi `pipeline-8`. A run histórica de 151,98 s ocorreu em outra sessão, com comportamento de rede diferente.
+Não extrapole os tempos para outros links ou para uma conversa. Não foi demonstrado um teto de banda físico.
+
+```sh
+python bench_moe.py results-moe baseline pipeline-8 pipeline-12 light-8
+```
+
+Os resultados estão em [benchmarks/gemma4-moe-cold.json](benchmarks/gemma4-moe-cold.json).

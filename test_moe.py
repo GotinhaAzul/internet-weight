@@ -3,6 +3,7 @@ from collections import Counter
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -11,6 +12,9 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 from urllib.parse import urlsplit
+from unittest.mock import patch
+
+import moe_weights
 
 import torch
 from safetensors.torch import save_file
@@ -104,11 +108,13 @@ def main():
             [sys.executable, str(Path(__file__).with_name("engine.py").resolve()), "generate",
              "--moe", "--base-url", base, "--trace-jsonl", str(trace), "--raw-prompt",
              "--prompt", "hello", "--max-new-tokens", "2", "--threads", "2",
-             "--prefetch-next-layer", "--overlap-startup"], cwd=run_dir,
+             "--prefetch-next-layer", "--overlap-startup", "--moe-rolling",
+             "--moe-head-prefetch-mib", "384"], cwd=run_dir,
             capture_output=True, text=True, timeout=90)
         assert cli.returncode == 0, cli.stderr
         stats = next(json.loads(line) for line in cli.stderr.splitlines() if line.startswith("{"))
         assert stats["token_ids"] == expected.sequences[0, 1:].tolist(), stats
+        assert stats["moe_head_prefetch_payload_bytes"] == c.vocab_size*c.hidden_size*2, stats
         rows = [json.loads(line) for line in trace.read_text().splitlines()]
         observed = Counter(requests)
         traced = Counter((row["shard"], row["start"], row["end"]) for row in rows if row["event"] == "http")
@@ -138,12 +144,33 @@ def main():
         print(f"CLI: {len(routes)} routed layer passes; same token IDs {stats['token_ids']}; exactly selected expert ranges over HTTP 206.")
 
         weights = ShardedWeights(base)
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            model = build_model(c, weights, pool, 4, prefetch=True)
+        with ThreadPoolExecutor(max_workers=4) as pool, ThreadPoolExecutor(max_workers=2) as hp:
+            model = build_model(c, weights, pool, 4, prefetch=True, moe_rolling=True,
+                                moe_head_bytes=384*1024**2, head_pool=hp)
             actual = model.generate(**kwargs)
         assert len(actual.scores) == len(expected.scores)
         assert all(torch.equal(a, b) for a, b in zip(actual.scores, expected.scores)), "MoE logits differ"
         print("Reference: all scores match bit-for-bit with the resident Transformers model.")
+
+        manifest = {}
+        for name, data in content.items():
+            n = int.from_bytes(data[:8], "little")+8
+            manifest[name] = (n, len(data), hashlib.sha256(data[8:n]).hexdigest())
+        start = len(requests)
+        with patch.object(moe_weights, "BASE", base), patch.object(moe_weights, "PINNED_HEADERS", manifest):
+            pinned = ShardedWeights(base, fast_header=True)
+            assert sorted(requests[start:]) == sorted((n,0,v[0]-1) for n,v in manifest.items())
+            assert pinned.header == weights.header
+            pinned.close()
+            wrong = names[0]
+            manifest[wrong] = (*manifest[wrong][:2], "0"*64)
+            try:
+                ShardedWeights(base, fast_header=True)
+            except ValueError as exc:
+                assert "header verification failed" in str(exc)
+            else:
+                raise AssertionError("bad pinned digest was accepted")
+        print("Header fast path: exactly one HTTP Range per shard, rejects wrong SHA-256.")
         return 0
 
 

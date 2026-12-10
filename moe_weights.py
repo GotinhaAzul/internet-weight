@@ -1,5 +1,6 @@
 """Strict byte-range access to HF sharded safetensors with optional JSONL evidence."""
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import math
@@ -17,9 +18,15 @@ BASE = f"https://huggingface.co/{REPO}/resolve/{REV}"
 PREFIX = "model.language_model."
 BLOCK = 1 << 44
 
+# Sizes and JSON digests of both immutable safetensors headers at REV.
+PINNED_HEADERS = {
+    "model-00001-of-00002.safetensors": (129808, 49907246508, "48087ee1de3c7c90b0081ce4698fc27306b76251f231d9f7c5c7ec05298ce911"),
+    "model-00002-of-00002.safetensors": (7696, 1704763408, "4d5c4cf44a75d3d2b709a2a14a2e01288d9f6731b3328538654f6836882b5423"),
+}
+
 
 class ShardedWeights:
-    def __init__(self, base_url, trace=None, telemetry=None, http2=False):
+    def __init__(self, base_url, trace=None, telemetry=None, http2=False, fast_header=False):
         self.base_url = base_url.rstrip("/")
         self.lock = Lock()
         self.bytes_read = self.requests = self.http_setup_s = self.http_body_s = 0
@@ -43,36 +50,59 @@ class ShardedWeights:
             self.httpx = httpx
             self.ssl = ssl.create_default_context()
             self.transport_errors += (httpx.HTTPError,)
-        index_url = f"{self.base_url}/model.safetensors.index.json"
-        with urlopen(index_url, timeout=60) as res:
-            payload = res.read(8 * 1024**2 + 1)
-        if len(payload) > 8 * 1024**2:
-            raise ValueError("Safetensors index too large")
-        index = json.loads(payload)
-        self.index_stats = index.get("metadata", {})
-        self.record("index", bytes=len(payload), sha256=hashlib.sha256(payload).hexdigest(),
-                    **self.index_stats)
-        text_weights = {k: v for k, v in index["weight_map"].items() if k.startswith(PREFIX)}
-        for shard in sorted(set(text_weights.values())):
-            if not re.fullmatch(r"[A-Za-z0-9_.-]+\.safetensors", shard):
-                raise ValueError(f"Unexpected safetensors filename: {shard}")
-            self.shards.append(shard)
-            size, endpoint, header_start = self._bootstrap(shard)
-            self.handles[shard] = [size, endpoint]
-            header_len = int.from_bytes(header_start, "little")
-            if not 2 <= header_len <= 32_000_000:
-                raise ValueError("Invalid safetensors header size")
-            payload = self._range(shard, 8, header_len)
-            header = json.loads(payload)
-            self.record("header", shard=shard, bytes=len(payload) + 8, object_bytes=size,
-                        sha256=hashlib.sha256(payload).hexdigest())
-            for name, expected_shard in text_weights.items():
-                if expected_shard != shard:
-                    continue
-                info = header[name].copy()
-                info["shard"] = len(self.shards) - 1
-                info["header_size"] = header_len + 8
-                self.header[name] = info
+        if fast_header and self.base_url == BASE:
+            self.index_stats = {}
+            self.shards = sorted(PINNED_HEADERS)
+            def load(shard):
+                count, expected_size, expected_hash = PINNED_HEADERS[shard]
+                size, endpoint, data = self._bootstrap(shard, count)
+                payload = data[8:]
+                if (size != expected_size or int.from_bytes(data[:8], "little") != len(payload)
+                        or hashlib.sha256(payload).hexdigest() != expected_hash):
+                    raise ValueError(f"Pinned safetensors header verification failed: {shard}")
+                return size, endpoint, payload
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                for i, (size, endpoint, header) in enumerate(pool.map(load, self.shards)):
+                    shard = self.shards[i]
+                    self.handles[shard] = [size, endpoint]
+                    self.record("header", shard=shard, bytes=len(header)+8, object_bytes=size,
+                                sha256=hashlib.sha256(header).hexdigest(), pinned=True)
+                    for name, info in json.loads(header).items():
+                        if name.startswith(PREFIX):
+                            if name in self.header:
+                                raise ValueError(f"Duplicate weight: {name}")
+                            self.header[name] = dict(info, shard=i, header_size=len(header)+8)
+        else:
+            index_url = f"{self.base_url}/model.safetensors.index.json"
+            with urlopen(index_url, timeout=60) as res:
+                payload = res.read(8 * 1024**2 + 1)
+            if len(payload) > 8 * 1024**2:
+                raise ValueError("Safetensors index too large")
+            index = json.loads(payload)
+            self.index_stats = index.get("metadata", {})
+            self.record("index", bytes=len(payload), sha256=hashlib.sha256(payload).hexdigest(),
+                        **self.index_stats)
+            text_weights = {k: v for k, v in index["weight_map"].items() if k.startswith(PREFIX)}
+            for shard in sorted(set(text_weights.values())):
+                if not re.fullmatch(r"[A-Za-z0-9_.-]+\.safetensors", shard):
+                    raise ValueError(f"Unexpected safetensors filename: {shard}")
+                self.shards.append(shard)
+                size, endpoint, header_start = self._bootstrap(shard)
+                self.handles[shard] = [size, endpoint]
+                header_len = int.from_bytes(header_start, "little")
+                if not 2 <= header_len <= 32_000_000:
+                    raise ValueError("Invalid safetensors header size")
+                payload = self._range(shard, 8, header_len)
+                header = json.loads(payload)
+                self.record("header", shard=shard, bytes=len(payload) + 8, object_bytes=size,
+                            sha256=hashlib.sha256(payload).hexdigest())
+                for name, expected_shard in text_weights.items():
+                    if expected_shard != shard:
+                        continue
+                    info = header[name].copy()
+                    info["shard"] = len(self.shards) - 1
+                    info["header_size"] = header_len + 8
+                    self.header[name] = info
         self.checkpoint_bytes = sum(item[0] for item in self.handles.values())
 
     def _record_locked(self, kind, **fields):
@@ -119,30 +149,35 @@ class ShardedWeights:
         if self.trace is not None:
             self.trace.close()
 
-    def _bootstrap(self, shard):
+    def _bootstrap(self, shard, count=8):
         last = None
         for attempt in range(3):
             try:
                 began = time.perf_counter()
-                with self._response(shard, 0, 7) as (status, headers, endpoint, version, chunks):
+                with self._response(shard, 0, count-1) as (status, headers, endpoint, version, chunks):
                     value = headers.get("Content-Range", "")
-                    m = re.fullmatch(r"bytes 0-7/(\d+)", value)
-                    if status != 206 or m is None or not 8 <= int(m[1]) < BLOCK:
+                    m = re.fullmatch(rf"bytes 0-{count-1}/(\d+)", value)
+                    if status != 206 or m is None or not count <= int(m[1]) < BLOCK:
                         raise ValueError(f"Origin has no exact byte ranges for {shard} (HTTP {status})")
-                    body = b"".join(chunks)
-                    if len(body) != 8:
+                    body = bytearray()
+                    for chunk in chunks:
+                        if len(chunk) > count - len(body):
+                            raise ValueError(f"Oversized bootstrap for {shard}")
+                        body.extend(chunk)
+                    if len(body) != count:
                         raise ValueError(f"Incomplete bootstrap for {shard}")
                     # Reuse the HF/Xet signed endpoint in memory; never log it.
                     original = urlsplit(self.base_url)
                     redirect = urlsplit(endpoint)
                     if original.hostname != "huggingface.co" or redirect.scheme != "https" or redirect.hostname == original.hostname:
                         endpoint = None
-                    self.bytes_read += 8
-                    self.received += 8
-                    self.requests += 1
-                    self.record("http", shard=shard, start=0, end=7, bytes=8,
-                                attempt=attempt+1, status=206, http_version=version,
-                                wall_s=time.perf_counter()-began)
+                    with self.lock:
+                        self.bytes_read += count
+                        self.received += count
+                        self.requests += 1
+                        self._record_locked("http", shard=shard, start=0, end=count-1, bytes=count,
+                                            attempt=attempt+1, status=206, http_version=version,
+                                            wall_s=time.perf_counter()-began)
                     return int(m[1]), endpoint, body
             except self.transport_errors as exc:
                 if isinstance(exc, HTTPError):
