@@ -96,7 +96,7 @@ Nos seis blocos oficiais, com página de 192 MiB, profundidade 6 e teto de 1.152
 
 A variação observada de 24,17 s com cálculo para 26,52 s no replay somente HTTP é compatível com saturar a origem nessa amostra. Para validar a fila maior no caminho completo, a quarta rodada manteve as páginas de 192 MiB e a projeção de 80 MiB da terceira rodada e mudou somente o limite da fila e sua profundidade.
 
-## Melhor geração completa
+## Geração completa com fila de 1.152 MiB
 
 Profundidade 6, fila limitada a 1.152 MiB, páginas de 192 MiB e projeção em 16.384 linhas. A engine produziu **6294** (`Do`) pela quarta vez, com os mesmos **9.289.456.172 bytes** em **107 requisições**. O TTFT caiu para **418,59 s** e a taxa de ponta a ponta foi **0,002389 token/s**. O pico de RSS foi **2.073.870.336 bytes** (1,93 GiB) e a fila atingiu **1.143.108.620 bytes**. A execução usou CPU, com 0 bytes de VRAM. O ganho observado foi de 59,4% contra a primeira rodada e 24,2% contra a terceira. As rodadas ocorreram em sequência e a latência do endpoint variou.
 
@@ -136,3 +136,26 @@ python bench_startup.py
 ```
 
 O teste HTTP reduzido com prompt contendo IDs adjacentes e repetidos passou com a mesma saída da referência local, duas requisições a menos e o mesmo total de bytes. O ensaio oficial usa `--overlap-startup --embedding-mode merged` no perfil mais rápido anterior, com as mesmas opções de decoder e projeção.
+
+## Geração oficial com startup sobreposto e embeddings agrupados
+
+Foi executada uma rodada completa da combinação escolhida nos microbenchmarks. Ela manteve o perfil anterior do decoder e da projeção. O mesmo prompt gerou `Do` (ID **6294**) com **9.289.456.172 bytes** do checkpoint em **103 requisições**. O TTFT foi **381,20 s**, uma queda observada de **8,9%** em relação a 418,59 s. A taxa de ponta a ponta foi 0,002623 token/s (23,24 MiB/s úteis de checkpoint) e o pico de RSS foi **1.953.595.392 bytes** (1,82 GiB), com CPU e 0 bytes de VRAM. A fila do decoder atingiu 1.143.108.620 bytes, abaixo do teto de 1.152 MiB.
+
+| Fase medida | Tempo (s) |
+| --- | ---: |
+| Inicialização em tempo de parede | 21,80 |
+| Tokenização e construção do modelo | 0,16 |
+| Embeddings, incluindo leitura | 38,76 |
+| Espera por pesos auxiliares | 53,24 |
+| Espera pelas páginas do decoder | 213,21 |
+| Espera pela projeção final | 51,01 |
+| Cálculo medido do decoder, módulos auxiliares e projeção | 2,65 |
+| Restante até o primeiro token | 0,36 |
+
+O cabeçalho levou 19,19 s e metadados mais importação levaram 19,40 s. Esses tempos se sobrepõem no total de inicialização. Os embeddings repetiram as 18 requisições e 292.864 bytes do microbenchmark. Antes da alteração, a mesma etapa havia levado 68,17 s. As esperas do decoder e da projeção subiram nesta rodada, apesar de suas configurações iguais, o que limita a atribuição causal do delta global de TTFT.
+
+A espera HTTP responde pela maior parte do TTFT. Os pedidos pequenos de embeddings são limitados pelo tempo até a resposta. Os blocos grandes atingiram cerca de 35 a 39 MiB/s nas últimas duas gerações, frente a 41,11 MiB/s no replay dos seis blocos oficiais. A instrumentação agora identifica mais 53,24 s de espera por pesos auxiliares, incluindo projeção de entradas por camada e normalizações. A projeção final consumiu 51,01 s de espera e 0,81 s de cálculo. A origem HTTP e seus intermediários são o gargalo observado. O platô global limitado apenas pela capacidade física da conexão segue inconclusivo. O checkpoint local de desktop segue pendente como referência independente.
+
+```sh
+OMP_NUM_THREADS=4 python engine.py generate --http-workers 8 --prefetch-next-layer --prefetch-depth 6 --prefetch-mib 1152 --decoder-page-mib 192 --head-page-rows 16384 --overlap-startup --embedding-mode merged --progress
+```
