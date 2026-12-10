@@ -19,6 +19,7 @@ from urllib.request import Request, urlopen
 
 from weight_cache import WeightCache, select_ranges
 from weight_sources import DiskRanges, RamRanges
+from moe_weights import BASE as MOE_BASE, ShardedWeights
 
 REPO = "google/gemma-4-E4B-it"
 REV = "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"
@@ -230,13 +231,14 @@ def embedding_ranges(weights, keys, indices, merge=False):
             yield key, members
 
 
-def load_startup(base_url, workers, progress=False, overlap=False, checkpoint=None):
+def load_startup(base_url, workers, progress=False, overlap=False, checkpoint=None, moe=False, trace=None, moe_http2=False):
     """Use local metadata in disk mode; no network or Hub cache is needed."""
     started = time.perf_counter()
 
     def header():
         begin = time.perf_counter()
-        weights = Weights(base_url, progress=progress, checkpoint=checkpoint)
+        weights = (ShardedWeights(base_url, trace=trace, telemetry=event if LIVE else None, http2=moe_http2)
+                   if moe else Weights(base_url, progress=progress, checkpoint=checkpoint))
         return weights, time.perf_counter() - begin
 
     if checkpoint is not None:
@@ -356,11 +358,12 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
             return result
         return forward
 
-    for name in ("embed_tokens", "embed_tokens_per_layer"):
+    embed_names = ("embed_tokens", "embed_tokens_per_layer") if config.hidden_size_per_layer_input else ("embed_tokens",)
+    for name in embed_names:
         module = getattr(model.model, name)
         module.forward = embedding(name + ".weight", torch.tensor(module.scalar_embed_scale))
 
-    if embedding_mode != "separate":
+    if embedding_mode != "separate" and len(embed_names) == 2:
         scales = {name + ".weight": torch.tensor(getattr(model.model, name).scalar_embed_scale)
                   for name in ("embed_tokens", "embed_tokens_per_layer")}
 
@@ -541,6 +544,8 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
     for key in model.model.state_dict():
         if key in ("embed_tokens.weight", "embed_tokens_per_layer.weight"):
             continue
+        if config.enable_moe_block and ".experts." in key:
+            continue
         path, name = key.rsplit(".", 1)
         owner = model.model.get_submodule(path)
         group = ".".join(path.split(".")[:2]) if path.startswith("layers.") else path
@@ -552,6 +557,75 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
         groups.setdefault(group, []).append((owner, name, getattr(owner, name), key))
     for group, entries in groups.items():
         page(group, model.model.get_submodule(group), entries)
+    if config.enable_moe_block:
+        record = getattr(weights, "record", lambda *a, **k: None)
+        profile.update(moe_passes=0, moe_unique_experts=0, moe_expert_bytes=0,
+                       moe_expert_wait_s=0.0, moe_expert_compute_s=0.0)
+        expert_keys = ("gate_up_proj", "down_proj")
+
+        def routed_forward(layer_number, expert_module):
+            prefix = f"layers.{layer_number}.experts."
+            names = tuple(prefix + key for key in expert_keys)
+            for name in names:
+                if PREFIX + name not in weights.header:
+                    raise KeyError(f"Missing expert tensor: {name}")
+
+            def forward(hidden, ids, gates):
+                started_moe = time.perf_counter()
+                result = torch.zeros_like(hidden)
+                expert_ids = ids.unique(sorted=True).tolist()
+                if any(idx < 0 or idx >= config.num_experts for idx in expert_ids):
+                    raise ValueError("Router emitted an invalid expert index")
+                ranges = []
+                expert_bytes = 0
+                for idx in expert_ids:
+                    for proj, name in enumerate(names):
+                        lo, hi, shp, typ = weights.span(name, idx, 1)
+                        ranges.append((idx, proj, lo, hi, shp, typ))
+                        expert_bytes += hi-lo
+                record("route", layer=layer_number+1, tokens=ids.shape[0], top_k=ids.shape[1],
+                       expert_ids=expert_ids, selected_ids_by_token=ids.tolist(),
+                       selected_expert_bytes=expert_bytes,
+                       ranges=[dict(expert=idx, projection=expert_keys[proj], virtual_start=lo,
+                                    bytes=hi-lo) for idx, proj, lo, hi, _, _ in ranges])
+                detail = f"Camada {layer_number+1}/{config.num_hidden_layers} · {len(expert_ids)}/{config.num_experts} especialistas"
+                step("weights", detail)
+                # Keep one bounded window of selected weights. Iterate in the
+                # original increasing expert ID order for parity in BF16.
+                def expert_page(job):
+                    _, _, lo, hi, shape, kind = job
+                    return decode(fetch(lo, hi), shape, kind).squeeze(0)
+                wait_s = compute_s = 0.0
+                expert_window = max(1, workers//2)
+                for start in range(0, len(expert_ids), expert_window):
+                    stop = min(len(expert_ids), start+expert_window)
+                    result_pages = iter(parallel(expert_page, ranges[2*start:2*stop]))
+                    for idx in expert_ids[start:stop]:
+                        begin_wait = time.perf_counter()
+                        up = place(next(result_pages))
+                        down = place(next(result_pages))
+                        begin_compute = time.perf_counter()
+                        wait_s += begin_compute-begin_wait
+                        top_pos, token_pos = torch.where((ids == idx).T)
+                        gate, value = torch.nn.functional.linear(hidden[token_pos], up).chunk(2, dim=-1)
+                        value = torch.nn.functional.linear(expert_module.act_fn(gate)*value, down)
+                        value = value*gates[token_pos, top_pos, None]
+                        result.index_add_(0, token_pos, value.to(result.dtype))
+                        compute_s += time.perf_counter()-begin_compute
+                profile["moe_passes"] += 1
+                profile["moe_unique_experts"] += len(expert_ids)
+                profile["moe_expert_bytes"] += expert_bytes
+                profile["moe_expert_wait_s"] += wait_s
+                profile["moe_expert_compute_s"] += compute_s
+                record("experts_done", layer=layer_number+1, expert_count=len(expert_ids),
+                       expert_bytes=expert_bytes, wait_s=wait_s, compute_s=compute_s,
+                       wall_s=time.perf_counter()-started_moe)
+                return result
+            return forward
+
+        for number, layer in enumerate(model.model.layers):
+            layer.experts.forward = routed_forward(number, layer.experts)
+
     if prefetch_auxiliary:
         auxiliary_pages.sort()
 
@@ -613,6 +687,10 @@ def main():
     cli.add_argument("--prompt", default="Quanto é dois mais dois?")
     cli.add_argument("--max-new-tokens", type=int, default=1)
     cli.add_argument("--base-url", default=BASE_URL, help="Static HTTP directory for the same checkpoint")
+    cli.add_argument("--moe", action="store_true", help="Use the official Gemma 4 26B A4B sharded checkpoint")
+    cli.add_argument("--moe-http2", action="store_true", help="Reuse pooled HTTP/2 connections (requires httpx[http2])")
+    cli.add_argument("--trace-jsonl", help="MoE: new file for raw HTTP and routing records")
+    cli.add_argument("--raw-prompt", action="store_true", help="Tokenize text directly without a chat template")
     cli.add_argument("--checkpoint", type=Path, help="Read model.safetensors and metadata from this directory (offline)")
     cli.add_argument("--ram-cache-mib", type=int, default=0, help="Keep up to this many MiB of exact pages in RAM")
     cli.add_argument("--device", default="cpu", help="Compute device: cpu, cuda, or cuda:N")
@@ -641,6 +719,13 @@ def main():
     cli.add_argument("--prefetch-auxiliary", action="store_true",
                      help="Read auxiliary text weights alongside embeddings, within the prefetch budget")
     args = cli.parse_args()
+    if args.moe:
+        if args.checkpoint is not None or args.cache_dir or args.action == "warm":
+            cli.error("MoE currently supports web reads and the optional RAM cache only")
+        if args.base_url == BASE_URL:
+            args.base_url = MOE_BASE
+    elif args.trace_jsonl or args.moe_http2:
+        cli.error("--trace-jsonl and --moe-http2 require --moe")
     if args.action == "warm" and (not args.cache_dir or not math.isfinite(args.cache_mib) or args.cache_mib * 1024**2 < 1):
         cli.error("warm requires --cache-dir and a positive --cache-mib")
     if args.action != "generate" and (args.ram_cache_mib or args.device != "cpu" or args.threads):
@@ -657,7 +742,8 @@ def main():
         cli.error("--max-new-tokens must be positive")
     started = time.perf_counter()
     if args.action == "probe":
-        w = Weights(args.base_url, progress=args.progress, checkpoint=args.checkpoint)
+        w = (ShardedWeights(args.base_url, trace=args.trace_jsonl, telemetry=event if LIVE else None, http2=args.moe_http2)
+             if args.moe else Weights(args.base_url, progress=args.progress, checkpoint=args.checkpoint))
         data, shape, dtype = w.slice("embed_tokens.weight", args.row, 1)
         print(json.dumps(dict(row=args.row, shape=shape, dtype=dtype, sha256=hashlib.sha256(data).hexdigest())))
     else:
@@ -674,7 +760,8 @@ def main():
             torch.set_num_threads(args.threads)
         step("metadata")
         w, cfg, tokenizer, startup = load_startup(
-            args.base_url, args.http_workers, args.progress, args.overlap_startup, checkpoint=args.checkpoint)
+            args.base_url, args.http_workers, args.progress, args.overlap_startup, checkpoint=args.checkpoint,
+            moe=args.moe, trace=args.trace_jsonl, moe_http2=args.moe_http2)
         if args.action == "warm":
             step("warm")
             ranges = []
@@ -692,10 +779,17 @@ def main():
             w.ram_cache = RamRanges(args.ram_cache_mib * 1024**2)
         step("tokenize")
         tokenize_started = time.perf_counter()
-        ids = tokenizer.apply_chat_template([{"role": "user", "content": args.prompt}],
-                                            add_generation_prompt=True, tokenize=True,
-                                            return_tensors="pt", return_dict=False)
+        if args.raw_prompt:
+            ids = tokenizer(args.prompt, return_tensors="pt", add_special_tokens=False)["input_ids"]
+            if not ids.numel():
+                raise ValueError("Raw input must contain at least one token")
+        else:
+            ids = tokenizer.apply_chat_template([{"role": "user", "content": args.prompt}],
+                                                add_generation_prompt=True, tokenize=True,
+                                                return_tensors="pt", return_dict=False)
         ids = ids.to(device)
+        if args.moe:
+            w.record("prompt", token_ids=ids.tolist(), raw=args.raw_prompt)
         startup["tokenization_s"] = time.perf_counter() - tokenize_started
         if args.stream:
             from transformers import TextStreamer
@@ -760,6 +854,10 @@ def main():
                 peak *= 1024
         generated = out[0, ids.shape[1]:].tolist()
         ram = w.ram_cache
+        if args.moe:
+            w.record("complete", generated_token_ids=generated, elapsed_s_total=elapsed,
+                     peak_rss_bytes=peak, checkpoint_bytes=w.checkpoint_bytes,
+                     http_bytes=w.bytes_read, requests=w.requests, **profile)
         print(json.dumps(dict(token_ids=generated, ttft_s=timing.first-started,
                               end_to_end_tokens_s=count/elapsed, peak_rss_bytes=peak,
                               peak_vram_bytes=torch.cuda.max_memory_allocated(device) if device.type == "cuda" else 0,
@@ -780,6 +878,8 @@ def main():
         if not args.stream:
             print(tokenizer.decode(generated, skip_special_tokens=True), flush=True)
     print(f"{w.bytes_read} checkpoint bytes in {w.requests} range reads", file=sys.stderr)
+    if args.moe:
+        w.close()
 
 
 if __name__ == "__main__":
