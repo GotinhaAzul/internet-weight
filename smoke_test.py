@@ -38,7 +38,7 @@ def main():
         cfg.save_pretrained(root)
         tok.save_pretrained(root)
         save_file({PREFIX + k: v for k, v in ref.model.state_dict().items()}, root / "model.safetensors")
-        ids = torch.tensor([[4]])
+        ids = torch.tensor([[4, 5, 4]])
         expected = ref.generate(ids, attention_mask=torch.ones_like(ids), max_new_tokens=3,
                                 do_sample=False, eos_token_id=1, pad_token_id=0)
         shard = (root / "model.safetensors").read_bytes()
@@ -94,14 +94,14 @@ def main():
                     return subprocess.run([
                         sys.executable, str(Path(__file__).with_name("engine.py").resolve()), "generate",
                         "--base-url", f"http://127.0.0.1:{server.server_port}/{lane}",
-                        "--prompt", "hello", "--max-new-tokens", "3", *options,
+                        "--prompt", "hello world hello", "--max-new-tokens", "3", *options,
                     ], cwd=client, text=True, capture_output=True, timeout=90)
 
                 good = cli("good")
                 assert good.returncode == 0, good.stderr
                 stats = next(json.loads(line) for line in good.stderr.splitlines() if line.startswith("{"))
-                assert stats["token_ids"] == expected[0, 1:].tolist(), stats
-                assert good.stdout.strip() == tok.decode(expected[0, 1:], skip_special_tokens=True).strip()
+                assert stats["token_ids"] == expected[0, ids.shape[1]:].tolist(), stats
+                assert good.stdout.strip() == tok.decode(expected[0, ids.shape[1]:], skip_special_tokens=True).strip()
                 good_ranges = [(a, b) for lane, a, b in requests if lane == "good"]
                 assert stats["range_requests"] == len(good_ranges)
                 assert stats["checkpoint_bytes"] == sum(b - a + 1 for a, b in good_ranges)
@@ -127,6 +127,15 @@ def main():
                 assert deeper_stats["token_ids"] == stats["token_ids"], deeper_stats
                 assert sorted((a, b) for lane, a, b in requests if lane == "deeper") == sorted(good_ranges)
                 print("OK: deeper lookahead preserves tokens and ranges:", deeper_stats["token_ids"])
+
+                combined = cli("combined", "--overlap-startup", "--embedding-mode", "merged")
+                assert combined.returncode == 0, combined.stderr
+                combined_stats = next(json.loads(line) for line in combined.stderr.splitlines() if line.startswith("{"))
+                assert combined_stats["token_ids"] == stats["token_ids"], combined_stats
+                assert combined_stats["startup_s"] > 0
+                assert combined_stats["range_requests"] == stats["range_requests"] - 2, combined_stats
+                assert combined_stats["checkpoint_bytes"] == stats["checkpoint_bytes"], combined_stats
+                print("OK: overlapped startup and merged embeddings preserve tokens:", combined_stats["token_ids"])
 
                 for lane, error in (("unavailable", "404"), ("no-range", "did not honor byte range"),
                                     ("missing-next-layer", "404")):
