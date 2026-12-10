@@ -418,7 +418,11 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
     head_started = False
     head_window = min(workers, head_inflight) if head_inflight is not None else workers
     def head_chunk(i):
-        return tensor("embed_tokens.weight", i, min(head_rows, config.vocab_size-i))
+        count = min(head_rows, config.vocab_size-i)
+        if getattr(weights, "projection_ram_cache", None) is not None:
+            lo, hi, shape, kind = weights.span("embed_tokens.weight", i, count)
+            return decode(weights.read_projection(lo, hi-lo), shape, kind)
+        return tensor("embed_tokens.weight", i, count)
 
     def start_head():
         nonlocal head_started

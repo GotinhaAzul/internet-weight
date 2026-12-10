@@ -32,7 +32,7 @@ class ShardedWeights:
         self.bytes_read = self.requests = self.http_setup_s = self.http_body_s = 0
         self.local_bytes = self.local_reads = self.local_fallbacks = 0
         self.disk = self.local_cache = self.ram_cache = None
-        self.common_ram_cache = None
+        self.common_ram_cache = self.projection_ram_cache = None
         self.inflight = self.received = 0
         self.last_live = 0
         self.handles = {}
@@ -114,13 +114,13 @@ class ShardedWeights:
         with self.lock:
             self._record_locked(kind, **fields)
 
-    def _signed(self, shard, start, end):
+    def _signed(self, shard, start, end, timeout=60):
         url = self.base_url + f"/{shard}?iw_range={start}-{end}"
         req = Request(url, headers={"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"})
-        return urlopen(req, timeout=60)
+        return urlopen(req, timeout=timeout)
 
     @contextmanager
-    def _response(self, shard, start, end, direct=None):
+    def _response(self, shard, start, end, direct=None, timeout=60):
         if self.httpx is not None:
             # A persistent connection per worker avoids concurrent mutation of
             # the H2 settings state seen under multiplexed writes.
@@ -133,13 +133,13 @@ class ShardedWeights:
                     self.clients.append(client)
             url = direct or self.base_url + f"/{shard}?iw_range={start}-{end}"
             with client.stream("GET", url, headers={"Range": f"bytes={start}-{end}",
-                                    "Accept-Encoding": "identity"}) as res:
+                                    "Accept-Encoding": "identity"}, timeout=timeout) as res:
                 yield (res.status_code, res.headers, str(res.url), res.http_version,
                        res.iter_raw(chunk_size=1024**2))
         else:
             response = (urlopen(Request(direct, headers={"Range": f"bytes={start}-{end}",
-                                "Accept-Encoding": "identity"}), timeout=60) if direct else
-                                self._signed(shard, start, end))
+                                "Accept-Encoding": "identity"}), timeout=timeout) if direct else
+                                self._signed(shard, start, end, timeout))
             with response as res:
                 yield res.status, res.headers, res.geturl(), f"HTTP/{res.version//10}.{res.version%10}", iter(
                     lambda: res.read1(1024**2), b"")
@@ -198,9 +198,9 @@ class ShardedWeights:
                 self.last_live = now
                 self.event("io", web_received_bytes=self.received, web_inflight=self.inflight,
                            range_requests=self.requests, local_checkpoint_bytes=0,
-                           ram_hits=sum(c.hits for c in (self.ram_cache, self.common_ram_cache) if c is not None))
+                           ram_hits=sum(c.hits for c in (self.ram_cache, self.common_ram_cache, self.projection_ram_cache) if c is not None))
 
-    def _range(self, shard, start, length):
+    def _range(self, shard, start, length, *, projection=False):
         size, endpoint = self.handles[shard]
         end = start + length - 1
         if not 0 <= start <= end < size:
@@ -211,8 +211,11 @@ class ShardedWeights:
                 started = time.perf_counter()
                 status = None
                 try:
-                    direct = endpoint if n < 2 else None
-                    with self._response(shard, start, end, direct) as (status, headers, _, version, chunks):
+                    # Projection pages are cold once; refresh the signed URL
+                    # immediately if a cached CDN connection fails.
+                    direct = endpoint if n < (1 if projection else 2) else None
+                    timeout = 25 if projection and n == 0 else 60
+                    with self._response(shard, start, end, direct, timeout=timeout) as (status, headers, _, version, chunks):
                         setup = time.perf_counter() - started
                         if status != 206 or headers.get("Content-Range") != f"bytes {start}-{end}/{size}":
                             raise IOError(f"Wrong HTTP range {shard}:{start}-{end} (HTTP {status})")
@@ -252,6 +255,9 @@ class ShardedWeights:
         finally:
             self._traffic(inflight=-1, force=True)
 
+    def read_projection(self, start, length):
+        return self._read_cached(start, length, self.projection_ram_cache, projection=True)
+
     def read_expert(self, start, length):
         return self._read_cached(start, length, self.ram_cache, expert=True)
 
@@ -259,7 +265,7 @@ class ShardedWeights:
         cache = self.common_ram_cache if self.common_ram_cache is not None else self.ram_cache
         return self._read_cached(start, length, cache)
 
-    def _read_cached(self, start, length, cache, *, expert=False):
+    def _read_cached(self, start, length, cache, *, expert=False, projection=False):
         i, offset = divmod(start, BLOCK)
         key = start, length
         if cache is not None:
@@ -268,7 +274,7 @@ class ShardedWeights:
                 if expert and self.trace is not None:
                     self.record("expert_ram_hit", shard=self.shards[i], start=offset, bytes=length)
                 return raw
-        raw = self._range(self.shards[i], offset, length)
+        raw = self._range(self.shards[i], offset, length, projection=projection)
         if cache is not None:
             cache.put(key, raw)
         return raw

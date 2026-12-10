@@ -12,8 +12,10 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Lock, Thread
-from time import sleep
+from time import monotonic, sleep
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
+from urllib.request import ProxyHandler, Request, build_opener
 from unittest.mock import patch
 
 PROJECT = Path(__file__).resolve().parent
@@ -231,6 +233,71 @@ def main():
             else:
                 assert concurrency["peak"] == 1, concurrency
         print("Head window: observed concurrent HTTP head reads without cap and exactly one with cap.")
+
+        app_log = run_dir/"server.log"
+        api_trace = run_dir/"server-trace.jsonl"
+        with app_log.open("wb") as err:
+            app = subprocess.Popen(
+                [sys.executable, str(PROJECT/"serve_moe.py"), "--port", "0",
+                 "--base-url", base, "--http1", "--threads", "2", "--trace-jsonl", str(api_trace),
+                 "--common-mib", "1", "--experts-mib", "1", "--projection-mib",
+                 os.environ.get("IW_TEST_PROJECTION_MIB", "1")],
+                cwd=run_dir, env=env, stdout=err, stderr=err)
+            try:
+                ready = None
+                deadline = monotonic()+30
+                while monotonic()<deadline and app.poll() is None:
+                    for line in app_log.read_text().splitlines():
+                        if line.startswith('{"event": "ready"'):
+                            ready = json.loads(line)
+                            break
+                    if ready:
+                        break
+                    sleep(.05)
+                assert ready, app_log.read_text()
+                server_base = f"http://127.0.0.1:{ready['port']}"
+                client = build_opener(ProxyHandler({}))
+                with client.open(server_base+"/health",timeout=5) as r:
+                    assert json.load(r)["pid"] == app.pid
+                same = torch.tensor([[4,5]])
+                expected_api = ref.generate(**{**kwargs,"input_ids":same,"attention_mask":torch.ones_like(same)})
+                responses = []
+                for index,prompt in enumerate(("hello world","hello world","hello"),1):
+                    observed_before = len(requests)
+                    body = json.dumps({"prompt":prompt,"max_new_tokens":2,"raw_prompt":True,"stream":True}).encode()
+                    req = Request(server_base+"/generate",data=body,headers={"Content-Type":"application/json"})
+                    with client.open(req,timeout=30) as r:
+                        stream = [json.loads(line) for line in r]
+                    answer = stream.pop()
+                    assert answer["event"]=="done" and answer["request_id"]==index,stream
+                    inp = 2 if index<3 else 1
+                    gold = expected_api if inp==2 else expected
+                    assert answer["token_ids"] == gold.sequences[0,inp:].tolist()
+                    assert [t["token_id"] for t in stream] == answer["token_ids"]
+                    assert answer["input_tokens"] == inp
+                    assert 0 < answer["prefill_s"] <= answer["ttft_s"] <= answer["total_s"]
+                    assert sum(t["http_bytes"] for t in stream) == answer["http_bytes"]
+                    assert answer["range_requests"] == len(requests)-observed_before
+                    if index==1:
+                        assert answer["http_bytes"]>0
+                    elif index==2:
+                        assert answer["http_bytes"]==0, "warm request unexpectedly read from HTTP"
+                        assert answer["cache_hit_bytes"]["projection"]>responses[0]["cache_hit_bytes"]["projection"]
+                    responses.append(answer)
+                bad = Request(server_base+"/generate",data=b'{"prompt":"", "stream":true}')
+                try:
+                    client.open(bad,timeout=3)
+                except HTTPError as exc:
+                    assert exc.code==400
+                    exc.close()
+                else:
+                    raise AssertionError("empty prompt accepted")
+                assert not list(run_dir.glob("**/*.safetensors"))
+                print("Persistent HTTP: cold/warm matched resident token IDs; warm traffic was zero; different prompt got fresh KV.")
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+                app.wait(timeout=10)
 
         manifest = {}
         for name, data in content.items():
