@@ -160,11 +160,11 @@ def load_startup(base_url, workers, progress=False, overlap=False):
 
 
 def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefetch_depth=1, page_bytes=MAX_PAGE, head_rows=8192,
-                prefetch_bytes=MAX_PREFETCH_BYTES, embedding_mode="separate", profile=None):
+                prefetch_bytes=MAX_PREFETCH_BYTES, embedding_mode="separate", prefetch_auxiliary=False, profile=None):
     import torch
     from transformers import Gemma4ForCausalLM
 
-    if prefetch and pool is None:
+    if (prefetch or prefetch_auxiliary) and pool is None:
         raise ValueError("Prefetch requires a worker pool")
     if profile is None:
         profile = {}
@@ -172,9 +172,12 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                    prefetched_layers=0, prefetched_ready=0, prefetch_peak_bytes=0,
                    embedding_s=0.0, head_wait_s=0.0, head_compute_s=0.0,
                    auxiliary_wait_s=0.0, auxiliary_compute_s=0.0,
-                   embedding_requests=0, embedding_bytes=0)
+                   embedding_requests=0, embedding_bytes=0,
+                   auxiliary_prefetched=0, auxiliary_prefetched_ready=0, auxiliary_prefetch_bytes=0,
+                   auxiliary_prefetch_requests=0)
     pages = {}
     pending = {}
+    auxiliary_pages = []
 
     def decode(raw, shape, kind, offset=0):
         dtype = {"BF16": torch.bfloat16, "F16": torch.float16, "F32": torch.float32}[kind]
@@ -196,23 +199,24 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
     model.model.rotary_emb = type(model.model.rotary_emb)(config)
     model.eval()
 
-    def record_embeddings(started, requests, byte_count):
-        profile["embedding_s"] += time.perf_counter() - started
-        profile["embedding_requests"] += weights.requests - requests
-        profile["embedding_bytes"] += weights.bytes_read - byte_count
+    def embedding_tensor(key, first, count):
+        raw, shape, kind = weights.slice(key, first, count)
+        return decode(raw, shape, kind), len(raw)
 
     def embedding(key, scale):
         def forward(ids):
             started = time.perf_counter()
-            requests, byte_count = weights.requests, weights.bytes_read
             unique, inverse = ids.unique(return_inverse=True)
             indices = unique.tolist()
             rows = []
             for start in range(0, len(indices), workers):
-                rows.extend(parallel(lambda i: tensor(key, i, 1), indices[start:start + workers]))
+                for value, byte_count in parallel(lambda i: embedding_tensor(key, i, 1), indices[start:start + workers]):
+                    rows.append(value)
+                    profile["embedding_bytes"] += byte_count
+                    profile["embedding_requests"] += 1
             rows = torch.cat(rows)
             result = rows[inverse] * scale.to(rows.dtype)
-            record_embeddings(started, requests, byte_count)
+            profile["embedding_s"] += time.perf_counter() - started
             return result
         return forward
 
@@ -229,7 +233,6 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
             if ids is None or kwargs.get("inputs_embeds") is not None or kwargs.get("per_layer_inputs") is not None:
                 return
             started = time.perf_counter()
-            requests, byte_count = weights.requests, weights.bytes_read
             unique, inverse = ids.unique(return_inverse=True)
             jobs = embedding_ranges(weights, scales, unique.tolist(), merge=embedding_mode == "merged")
             rows = {key: [] for key in scales}
@@ -237,28 +240,32 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
             def fetch_rows(job):
                 key, members = job
                 first = members[0]
-                block = tensor(key, first, members[-1] - first + 1)
-                return key, block[[index - first for index in members]]
+                block, byte_count = embedding_tensor(key, first, members[-1] - first + 1)
+                return key, block[[index - first for index in members]], byte_count
+
+            def collect(result):
+                key, value, byte_count = result
+                rows[key].append(value)
+                profile["embedding_requests"] += 1
+                profile["embedding_bytes"] += byte_count
 
             if pool is None:
-                for key, value in map(fetch_rows, jobs):
-                    rows[key].append(value)
+                for result in map(fetch_rows, jobs):
+                    collect(result)
             else:
                 # Keep a rolling window of at most `workers` pending ranges.
                 pending_rows = deque(pool.submit(fetch_rows, job) for job in islice(jobs, workers))
                 for job in jobs:
-                    key, value = pending_rows.popleft().result()
-                    rows[key].append(value)
+                    collect(pending_rows.popleft().result())
                     pending_rows.append(pool.submit(fetch_rows, job))
                 for future in pending_rows:
-                    key, value = future.result()
-                    rows[key].append(value)
+                    collect(future.result())
 
             embeds, per_layer = (torch.cat(rows[key])[inverse] * scale.to(rows[key][0].dtype)
                                  for key, scale in scales.items())
             kwargs.update(input_ids=None, inputs_embeds=embeds, per_layer_inputs=per_layer.reshape(
                 *ids.shape, config.num_hidden_layers, config.hidden_size_per_layer_input))
-            record_embeddings(started, requests, byte_count)
+            profile["embedding_s"] += time.perf_counter() - started
             return args, kwargs
 
         model.model.register_forward_pre_hook(prepare_embeddings, with_kwargs=True)
@@ -306,7 +313,9 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
         def submit(span):
             return pool.submit(fetch, *span[:2])
 
-        if layer:
+        if prefetch_auxiliary and not layer:
+            auxiliary_pages.extend((lo, hi, group) for lo, hi, _ in ranges)
+        if layer or prefetch_auxiliary:
             pages[group] = (sum(hi - lo for lo, hi, _ in ranges),
                             lambda: [submit(span) for span in ranges])
 
@@ -331,14 +340,20 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                 fill(int(layer[1]))
             upcoming = pending.pop(group, None)
             if upcoming is not None:
-                profile["prefetched_layers"] += 1
+                key = "prefetched_layers" if layer else "auxiliary_prefetched"
+                profile[key] += 1
                 if all(f.done() and f.exception() is None for f in upcoming):
-                    profile["prefetched_ready"] += 1
+                    ready = "prefetched_ready" if layer else "auxiliary_prefetched_ready"
+                    profile[ready] += 1
             try:
                 for start in range(0, len(ranges), workers):
                     window = ranges[start:start + workers]
                     if upcoming is not None:
-                        results = (f.result() for f in upcoming[start:start + workers])
+                        futures = upcoming[start:start + workers]
+                        if layer:
+                            results = (future.result() for future in futures)
+                        else:
+                            results = (future.result().pop(span[0]) for future, span in zip(futures, window))
                     else:
                         results = parallel(lambda span: fetch(*span[:2]), window)
                     for _, _, members in window:
@@ -385,6 +400,57 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
         groups.setdefault(group, []).append((owner, name, getattr(owner, name), key))
     for group, entries in groups.items():
         page(group, model.model.get_submodule(group), entries)
+    if prefetch_auxiliary:
+        auxiliary_pages.sort()
+
+        def fetch_auxiliary(start, end, members):
+            raw = memoryview(fetch(start, end))
+            largest = max(members, key=lambda member: member[1] - member[0])
+            pieces = {}
+            for member in members:
+                lo, hi, _ = member
+                view = raw[lo - start:hi - start]
+                # Small tensors that survive past projection must not pin the large buffer.
+                pieces[lo] = view if member == largest else bytearray(view)
+            return pieces
+
+        def start_auxiliary(*_):
+            queued = 0
+            limit = min(prefetch_bytes, 64 * 1024**2)
+            merged = []
+            sizes = {group: size for group, (size, _) in pages.items()
+                     if not group.startswith("layers.")}
+            selected = set()
+            for _, _, group in auxiliary_pages:
+                if group not in selected and queued + sizes[group] <= limit:
+                    selected.add(group)
+                    queued += sizes[group]
+            for member in auxiliary_pages:
+                lo, hi, group = member
+                if group not in selected:
+                    continue
+                if merged and merged[-1][1] == lo:
+                    start, _, members = merged.pop()
+                    members.append(member)
+                    merged.append((start, hi, members))
+                else:
+                    merged.append((lo, hi, [member]))
+            for start, end, members in merged:
+                future = pool.submit(fetch_auxiliary, start, end, members)
+                for _, _, group in members:
+                    pending.setdefault(group, []).append(future)
+            profile["auxiliary_prefetch_requests"] += len(merged)
+            profile["auxiliary_prefetch_bytes"] = max(profile["auxiliary_prefetch_bytes"], queued)
+            profile["prefetch_peak_bytes"] = max(profile["prefetch_peak_bytes"], queued)
+
+        def clear_auxiliary(*_):
+            for _, _, group in auxiliary_pages:
+                for future in pending.pop(group, ()):
+                    future.cancel()
+
+        # Start before either embedding table and share the same HTTP workers.
+        model.model.register_forward_pre_hook(start_auxiliary, prepend=True)
+        model.model.register_forward_hook(clear_auxiliary, always_call=True)
     return model
 
 
@@ -411,6 +477,8 @@ def main():
                      help="Fetch the safetensors header alongside tokenizer metadata")
     cli.add_argument("--embedding-mode", choices=("separate", "shared", "merged"), default="separate",
                      help="Schedule the two embedding tables independently, together, or together with small gaps")
+    cli.add_argument("--prefetch-auxiliary", action="store_true",
+                     help="Read auxiliary text weights alongside embeddings, within the prefetch budget")
     args = cli.parse_args()
     if args.max_new_tokens < 1:
         cli.error("--max-new-tokens must be positive")
@@ -450,7 +518,7 @@ def main():
             model = build_model(cfg.text_config, w, pool, args.http_workers,
                                 prefetch=args.prefetch_next_layer, prefetch_depth=args.prefetch_depth,
                                 page_bytes=args.decoder_page_mib * 1024**2, head_rows=args.head_page_rows,
-                                prefetch_bytes=args.prefetch_mib * 1024**2, embedding_mode=args.embedding_mode,
+                                prefetch_bytes=args.prefetch_mib * 1024**2, embedding_mode=args.embedding_mode, prefetch_auxiliary=args.prefetch_auxiliary,
                                 profile=profile)
             generation_started = time.perf_counter()
             if args.progress:
@@ -474,6 +542,7 @@ def main():
                               prefetch=args.prefetch_next_layer, prefetch_depth=args.prefetch_depth, decoder_page_mib=args.decoder_page_mib,
                               head_page_rows=args.head_page_rows, prefetch_mib=args.prefetch_mib,
                               overlap_startup=args.overlap_startup, embedding_mode=args.embedding_mode,
+                              prefetch_auxiliary=args.prefetch_auxiliary,
                               model_build_s=generation_started-model_started, **startup,
                               http_setup_worker_s=w.http_setup_s, http_body_worker_s=w.http_body_s,
                               **profile)), file=sys.stderr)
