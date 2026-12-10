@@ -52,3 +52,11 @@ OMP_NUM_THREADS=4 python engine.py generate --http-workers 8 --prefetch-next-lay
 A mesma amostra de seis blocos, com profundidade 4 e junção de intervalos adjacentes até 128 MiB, leu 1.143.108.620 bytes em 46,23 s. A espera do decoder foi 46,09 s, o cálculo levou 0,099 s e o pico de RSS foi 1.283.792.896 bytes. O pico da fila foi 584.662.022 bytes. Da inicialização ao fim do bloco 5, o contador passou de 48 para 37 requisições. A janela de seis blocos atingiu 23,58 MiB/s, uma redução adicional de 33,5% no tempo de parede ante o ensaio de 64 MiB com a mesma profundidade. A comparação é preliminar e inclui variação temporal da origem.
 
 Em oito intervalos de 4 MiB, com oito workers, testamos `urllib`, cliente persistente HTTP/2, HTTP/2 reaproveitado e `urllib`, nessa ordem. Os tempos foram 14,34 s, 12,10 s, 11,39 s e 11,47 s. O ganho na rodada aquecida foi pequeno demais para justificar uma dependência adicional.
+
+## Primeiro token oficial
+
+Primeira geração completa confirmada no endpoint oficial. Prompt padrão `Quanto é dois mais dois?`, um token greedy, BF16, CPU, oito workers HTTP, quatro threads de cálculo, prefetch de uma camada e páginas de 64 MiB. A base dessa execução ainda buscava os metadados em série. A saída foi `Do`, ID **6294**. A execução começou sem checkpoint local, leu 9.289.456.172 bytes em 227 intervalos e levou 1031,90 s até o primeiro token, com pico de RSS de 1.175.408.640 bytes. A taxa bruta de um token foi 0,000969 token/s. A rodada teve sobreposição parcial com os ensaios menores.
+
+O decoder esperou 736,78 s por dados e calculou em 0,708 s. A soma por worker de tempo até a resposta foi 2974,52 s, e a soma de tempo de leitura foi 682,33 s. O cabeçalho levou 19,83 s e metadados mais importação levaram 80,71 s. Esses números mostram que o cálculo do decoder é uma parcela pequena da execução. A taxa global de aproximadamente 8,59 MiB/s ainda deixa margem ante os ensaios de intervalos maiores na mesma origem.
+
+A rodada de profundidade 4 e páginas de 128 MiB foi iniciada para comparar o mesmo token. A paridade com o checkpoint do desktop continua pendente.
