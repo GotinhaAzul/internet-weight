@@ -142,15 +142,18 @@ def command(cfg, *, action="generate"):
         if cfg.source != "disk":
             cmd += WEB_GENERATE
         return cmd
-    if cfg.model != "qwen" or action != "generate" or cfg.source not in ("web", "disk", "ram"):
-        raise ValueError("Configuração de Qwen4 inválida")
+    if cfg.model not in ("qwen", "gemma-q4") or action != "generate" or cfg.source not in ("web", "disk", "ram"):
+        raise ValueError("Configuração do modelo GGUF inválida")
     binary = tool(cfg.llama)
-    model = existing(cfg.path, "o GGUF principal")
-    cmd = [binary, "-m", model, "-p", cfg.prompt, "-n", tokens, "-c", positive(cfg.context, "Contexto"),
+    q4_web = cfg.model == "gemma-q4" and cfg.source == "web"
+    model = None if q4_web else existing(cfg.path, "o GGUF principal")
+    cmd = [binary, "-p", cfg.prompt, "-n", tokens, "-c", positive(cfg.context, "Contexto"),
            "-no-cnv", "--no-warmup", "--no-display-prompt", "--simple-io", "--temp", "0"]
     if threads:
         cmd += ["-t", threads]
-    if cfg.source == "web":
+    if q4_web:
+        cmd += ["--load-mode", "mmap", "--lazy-mode", "on"]
+    elif cfg.source == "web":
         if cfg.backbone not in ("mmap", "ram"):
             raise ValueError("GGUF principal: escolha mmap ou ram")
         cmd += ["--ple", origin or QWEN_TABLE, "--load-mode", "none" if cfg.backbone == "ram" else "mmap"]
@@ -158,7 +161,7 @@ def command(cfg, *, action="generate"):
         cmd += ["--load-mode", "none", "--lazy-mode", "off"]
     else:
         cmd += ["--load-mode", "mmap", "--lazy-mode", "on"]
-    if cfg.source != "web" and cfg.table.strip():
+    if cfg.model == "qwen" and cfg.source != "web" and cfg.table.strip():
         cmd += ["--ple", existing(cfg.table, "a tabela PLE")]
     if compute == "cpu":
         cmd += ["-ngl", "0"]
@@ -166,13 +169,19 @@ def command(cfg, *, action="generate"):
         devices(binary)
         gpu = cfg.gpu_layers if cfg.gpu_layers in ("auto", "all") else positive(cfg.gpu_layers, "Camadas GPU")
         cmd += ["-ngl", gpu]
-        cpu_moe = positive(cfg.cpu_moe, "Camadas MoE CPU", zero=True)
-        expert_cache = positive(cfg.expert_cache, "Cache de especialistas", zero=True)
-        if int(cpu_moe):
-            cmd += ["--n-cpu-moe", cpu_moe]
-        if int(expert_cache):
-            cmd += ["--moe-cache-mib", expert_cache]
-    return cmd
+        if cfg.model == "qwen":
+            cpu_moe = positive(cfg.cpu_moe, "Camadas MoE CPU", zero=True)
+            expert_cache = positive(cfg.expert_cache, "Cache de especialistas", zero=True)
+            if int(cpu_moe):
+                cmd += ["--n-cpu-moe", cpu_moe]
+            if int(expert_cache):
+                cmd += ["--moe-cache-mib", expert_cache]
+    if q4_web:
+        wrapper = [sys.executable, "-u", str(ROOT / "web_gguf.py")]
+        if origin:
+            wrapper += ["--url", origin]
+        return [*wrapper, "--", *cmd]
+    return [cmd[0], "-m", model, *cmd[1:]]
 
 
 def main():

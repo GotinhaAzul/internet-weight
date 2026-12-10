@@ -29,6 +29,7 @@ não do tamanho do texto exibido.
 | Backend | Disco | RAM | Web |
 | --- | --- | --- | --- |
 | llama.cpp | GGUF por mmap, PLE em demanda | GGUF residente; precisa caber na memória | Qwen4: GGUF principal local, somente tabela BF16 na web |
+| Gemma 4 E4B Q4 (llama.cpp) | GGUF Q4 local por mmap | GGUF Q4 local residente | GGUF Q4_0 verificado, colocado em RAM antes de inferir (Linux) |
 | Gemma 4 E4B BF16 | safetensors e metadados locais | cache limitado em RAM, acima de disco, web ou híbrido | pesos por HTTP, com opção de cache persistente de uma parte |
 
 **CPU e GPU são escolhas independentes.** Com a PLE remota do Qwen4,
@@ -50,12 +51,31 @@ python3 iw.py run --source disk --path /modelos/meu.gguf --prompt 'Oi' --tokens 
 # Qwen4: arquivo principal local e tabela n-gram na web, sem baixar a tabela
 python3 iw.py --source web --path /modelos/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
 
-# Gemma remoto, com até 512 MiB reaproveitados na RAM (instale requirements.txt antes)
+# Gemma 4 E4B Q4_0, direto da web para RAM no Linux
+python3 iw.py --model gemma-q4 --source web
+
+# Gemma 4 E4B Q4 já no disco, sem rede
+python3 iw.py --model gemma-q4 --source disk --path /modelos/gemma-4-E4B-it-Q4_0.gguf
+
+# Gemma BF16 remoto, com até 512 MiB reaproveitados na RAM (instale requirements.txt antes)
 python3 iw.py --model gemma --source web --ram-mib 512
 
 # Gemma offline: pasta com model.safetensors, configuração, tokenizer e template
 python3 iw.py --model gemma --source disk --path /modelos/gemma-4-E4B-it
 ```
+
+### Gemma 4 E4B Q4
+
+Escolha **Gemma 4 E4B Q4** na TUI (ou `--model gemma-q4`). O preset
+[Q4_0 da ggml-org](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/blob/51db8454ac67b58ed848e54d4111be2ad16ba4bf/gemma-4-E4B-it-Q4_0.gguf)
+tem 4,59 GB e usa o mesmo llama.cpp do projeto. Localmente, informe o
+caminho do seu GGUF Q4. Na opção **Web → RAM**, ele baixa e verifica com
+SHA-256 o GGUF inteiro **antes** de inferir, sem criar arquivo de pesos no
+SSD. Precisa de cerca de 5 GiB livres como ponto de partida (mais se
+aumentar o contexto); o SO ainda pode usar swap. Esse modo não é a
+paginação HTTP do BF16. O download começa de novo a cada execução.
+Para testar falha de integridade e retomada com um servidor HTTP local,
+rode `python3 test_web_gguf.py`.
 
 O Gemma híbrido usa o mesmo layout no preparo e na geração. Escolha **Disco
 + Web**, informe uma pasta de cache e tecle **W**; o limite padrão é 4430 MiB.
@@ -77,8 +97,9 @@ RAM livre para o KV cache, os buffers e o sistema.
   ou de GPU. Para o primeiro token oficial do Gemma BF16 e os resultados
   anteriores, veja [MEDICOES.md](MEDICOES.md). Para reproduzir, veja
   [EXPERIMENTO.md](EXPERIMENTO.md) e [o guia do patch](qwen4-ple-web/README.md).
-- **Não é um leitor web genérico de GGUFs.** Fora do Gemma paginado, a web
-  serve apenas a tabela PLE do Qwen4. O [paper](paper.md) descreve a proposta
+- **Não é um leitor web genérico de GGUFs.** Só o Gemma BF16 pagina os pesos
+  densos durante a geração; o Qwen4 busca a PLE sob demanda e o Q4 carrega
+  o arquivo inteiro em RAM antes de inferir. O [paper](paper.md) descreve a proposta
   mais ampla.
 
 Para coletar eventos JSON junto do log sem abrir a TUI, use

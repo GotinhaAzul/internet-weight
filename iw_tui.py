@@ -20,7 +20,7 @@ LABEL = {
     "context": "Contexto", "backbone": "GGUF principal", "gpu_layers": "Camadas GPU", "cpu_moe": "Camadas MoE na CPU",
     "expert_cache": "Cache MoE GPU (MiB)",
 }
-DISPLAY = {"gemma": "Gemma 4 E4B", "qwen": "Qwen4 / GGUF", "web": "Web", "disk": "Disco",
+DISPLAY = {"gemma": "Gemma 4 E4B BF16", "gemma-q4": "Gemma 4 E4B Q4", "qwen": "Qwen4 / GGUF", "web": "Web", "disk": "Disco",
            "hybrid": "Disco + Web", "mmap": "Disco (mmap)", "ram": "RAM", "cpu": "CPU", "gpu": "GPU"}
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\a]*(?:\a|\x1b\\)")
 
@@ -37,6 +37,10 @@ def fields(cfg):
             names += ["path"]
         if cfg.source != "disk":
             names += ["origin"]
+    elif cfg.model == "gemma-q4":
+        names += ["llama", "context", "origin" if cfg.source == "web" else "path"]
+        if cfg.compute == "gpu":
+            names += ["gpu_layers"]
     else:
         names += ["path", "llama", "context"]
         names += ["origin", "backbone"] if cfg.source == "web" else ["table"]
@@ -48,7 +52,7 @@ def fields(cfg):
 def choices(cfg, key):
     if key == "source":
         return ("web", "disk", "hybrid") if cfg.model == "gemma" else ("web", "disk", "ram")
-    return {"model": ("gemma", "qwen"), "compute": ("cpu", "gpu"),
+    return {"model": ("gemma", "gemma-q4", "qwen"), "compute": ("cpu", "gpu"),
             "attention": ("eager", "sdpa"), "backbone": ("mmap", "ram")}.get(key)
 
 
@@ -206,6 +210,8 @@ def ui(screen, cfg):
             for y, name in enumerate(keys[start:start + menu_height], 3):
                 value = getattr(cfg, name)
                 value = DISPLAY.get(value, value) or "(vazio / padrão)"
+                if name == "source" and cfg.model == "gemma-q4" and cfg.source == "web":
+                    value = "Web → RAM (GGUF completo)"
                 draw(y, 1, f"{LABEL[name]:<23} {value}", split - 2,
                      curses.A_REVERSE if name == keys[at] else 0)
             x = split + 1 if wide else 1
@@ -214,10 +220,11 @@ def ui(screen, cfg):
             if available > 1:
                 width = max(8, w - x - 2)
                 stage = {"load": "Carregando", "prefill": "Processando prompt",
-                         "token": "Gerando", "ple": "Lendo a tabela", "ple_cache": "Tabela em cache"}
+                         "token": "Gerando", "ple": "Lendo a tabela", "ple_cache": "Tabela em cache",
+                         "download": "Web → RAM", "download_ready": "GGUF pronto na RAM"}
                 mib = 1024**2
                 fmt = lambda key: f"{metrics[key] / mib:.1f} MiB" if key in metrics else "—"
-                ttft = f"{metrics['ttft_s']:.2f}s" if "ttft_s" in metrics else "—"
+                ttft = f"{metrics['ttft_s'] + metrics.get('q4_fetch_s', 0):.2f}s" if "ttft_s" in metrics else "—"
                 rate = f"{metrics.get('live_tokens_s', 0):.2f} tok/s" if metrics.get("generated_tokens", 0) > 1 else "—"
                 bars = "▁▂▃▄▅▆▇█"
                 trace = "".join(bars[min(7, int(7 * rate / max(samples)))] for rate in samples) if samples else ""
@@ -230,6 +237,9 @@ def ui(screen, cfg):
                     f"RAM do processo: {fmt('rss_bytes')}   {vram}",
                     f"Leitura física (Linux): {fmt('physical_reads')}  Pesos locais: {fmt('local_checkpoint_bytes')}",
                 ]
+                if "download_total_bytes" in metrics and "q4_fetch_s" not in metrics:
+                    percent = 100 * metrics.get("checkpoint_bytes", 0) / metrics["download_total_bytes"]
+                    display_stats[1] = f"Pesos na RAM: {percent:.1f}%  |  {metrics.get('download_mib_s', 0):.1f} MiB/s"
                 if "web_batch_ms" in metrics:
                     display_stats.append(f"Último lote de rede: {metrics['web_batch_ms']:.1f} ms")
                 if "cached_bytes" in metrics:
