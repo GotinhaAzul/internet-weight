@@ -1,6 +1,8 @@
 """CPU text inference with demand-paged Gemma 4 weights."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from collections import deque
+from itertools import islice
 import json
 import math
 from tempfile import TemporaryDirectory
@@ -102,8 +104,63 @@ class Weights:
         return self.read(lo, hi - lo), shape, kind
 
 
+def embedding_ranges(weights, keys, indices, merge=False):
+    """Plan sorted row reads, with at most 32 KiB gaps and 128 KiB per merged range."""
+    for key in keys:
+        lo, hi, _, _ = weights.span(key, 0, 1)
+        row_bytes = hi - lo
+        members = []
+        for index in indices:
+            if members and (not merge or (index - members[-1] - 1) * row_bytes > 32 * 1024
+                            or (index - members[0] + 1) * row_bytes > 128 * 1024):
+                yield key, members
+                members = []
+            members.append(index)
+        if members:
+            yield key, members
+
+
+def load_startup(base_url, workers, progress=False, overlap=False):
+    """Read the header and metadata with a single bounded HTTP worker pool."""
+    started = time.perf_counter()
+
+    def header():
+        begin = time.perf_counter()
+        weights = Weights(base_url, progress=progress)
+        return weights, time.perf_counter() - begin
+
+    if not overlap:
+        weights, header_s = header()
+
+    metadata_start = time.perf_counter()
+    from transformers import AutoConfig, AutoTokenizer
+    files = ("config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja")
+    with TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=workers) as pool:
+        def download(filename):
+            destination = Path(tmp, filename)
+            with urlopen(f"{base_url.rstrip('/')}/{filename}", timeout=90) as response:
+                content = response.read(64 * 1024**2 + 1)
+            if len(content) > 64 * 1024**2:
+                raise ValueError(f"Metadata file too large: {filename}")
+            destination.write_bytes(content)
+
+        if overlap:
+            future = pool.submit(header)
+        list(pool.map(download, files))
+        config = AutoConfig.from_pretrained(tmp, local_files_only=True)
+        tokenizer = AutoTokenizer.from_pretrained(tmp, local_files_only=True)
+        metadata_s = time.perf_counter() - metadata_start
+        if overlap:
+            weights, header_s = future.result()
+    return weights, config, tokenizer, {
+        "header_s": header_s,
+        "metadata_and_import_s": metadata_s,
+        "startup_s": time.perf_counter() - started,
+    }
+
+
 def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefetch_depth=1, page_bytes=MAX_PAGE, head_rows=8192,
-                prefetch_bytes=MAX_PREFETCH_BYTES, profile=None):
+                prefetch_bytes=MAX_PREFETCH_BYTES, embedding_mode="separate", profile=None):
     import torch
     from transformers import Gemma4ForCausalLM
 
@@ -113,7 +170,9 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
         profile = {}
     profile.update(decoder_wait_s=0.0, decoder_compute_s=0.0,
                    prefetched_layers=0, prefetched_ready=0, prefetch_peak_bytes=0,
-                   embedding_s=0.0, head_wait_s=0.0, head_compute_s=0.0)
+                   embedding_s=0.0, head_wait_s=0.0, head_compute_s=0.0,
+                   auxiliary_wait_s=0.0, auxiliary_compute_s=0.0,
+                   embedding_requests=0, embedding_bytes=0)
     pages = {}
     pending = {}
 
@@ -137,9 +196,15 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
     model.model.rotary_emb = type(model.model.rotary_emb)(config)
     model.eval()
 
+    def record_embeddings(started, requests, byte_count):
+        profile["embedding_s"] += time.perf_counter() - started
+        profile["embedding_requests"] += weights.requests - requests
+        profile["embedding_bytes"] += weights.bytes_read - byte_count
+
     def embedding(key, scale):
         def forward(ids):
             started = time.perf_counter()
+            requests, byte_count = weights.requests, weights.bytes_read
             unique, inverse = ids.unique(return_inverse=True)
             indices = unique.tolist()
             rows = []
@@ -147,13 +212,56 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                 rows.extend(parallel(lambda i: tensor(key, i, 1), indices[start:start + workers]))
             rows = torch.cat(rows)
             result = rows[inverse] * scale.to(rows.dtype)
-            profile["embedding_s"] += time.perf_counter() - started
+            record_embeddings(started, requests, byte_count)
             return result
         return forward
 
     for name in ("embed_tokens", "embed_tokens_per_layer"):
         module = getattr(model.model, name)
         module.forward = embedding(name + ".weight", torch.tensor(module.scalar_embed_scale))
+
+    if embedding_mode != "separate":
+        scales = {name + ".weight": torch.tensor(getattr(model.model, name).scalar_embed_scale)
+                  for name in ("embed_tokens", "embed_tokens_per_layer")}
+
+        def prepare_embeddings(_module, args, kwargs):
+            ids = kwargs.get("input_ids")
+            if ids is None or kwargs.get("inputs_embeds") is not None or kwargs.get("per_layer_inputs") is not None:
+                return
+            started = time.perf_counter()
+            requests, byte_count = weights.requests, weights.bytes_read
+            unique, inverse = ids.unique(return_inverse=True)
+            jobs = embedding_ranges(weights, scales, unique.tolist(), merge=embedding_mode == "merged")
+            rows = {key: [] for key in scales}
+
+            def fetch_rows(job):
+                key, members = job
+                first = members[0]
+                block = tensor(key, first, members[-1] - first + 1)
+                return key, block[[index - first for index in members]]
+
+            if pool is None:
+                for key, value in map(fetch_rows, jobs):
+                    rows[key].append(value)
+            else:
+                # Keep a rolling window of at most `workers` pending ranges.
+                pending_rows = deque(pool.submit(fetch_rows, job) for job in islice(jobs, workers))
+                for job in jobs:
+                    key, value = pending_rows.popleft().result()
+                    rows[key].append(value)
+                    pending_rows.append(pool.submit(fetch_rows, job))
+                for future in pending_rows:
+                    key, value = future.result()
+                    rows[key].append(value)
+
+            embeds, per_layer = (torch.cat(rows[key])[inverse] * scale.to(rows[key][0].dtype)
+                                 for key, scale in scales.items())
+            kwargs.update(input_ids=None, inputs_embeds=embeds, per_layer_inputs=per_layer.reshape(
+                *ids.shape, config.num_hidden_layers, config.hidden_size_per_layer_input))
+            record_embeddings(started, requests, byte_count)
+            return args, kwargs
+
+        model.model.register_forward_pre_hook(prepare_embeddings, with_kwargs=True)
 
     def head(hidden):
         key = "embed_tokens.weight"
@@ -182,6 +290,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
         ranges = []
         layer = re.fullmatch(r"layers\.(\d+)", group)
         next_group = f"layers.{int(layer[1]) + 1}" if layer else None
+        phase = "decoder" if layer else "auxiliary"
         began_compute = None
         for lo, hi, shape, kind, entry in sorted(
             ((*weights.span(entry[3]), entry) for entry in entries), key=lambda item: item[0]
@@ -235,8 +344,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                     for _, _, members in window:
                         waiting = time.perf_counter()
                         raw = next(results)
-                        if layer:
-                            profile["decoder_wait_s"] += time.perf_counter() - waiting
+                        profile[f"{phase}_wait_s"] += time.perf_counter() - waiting
                         for offset, shape, kind, (owner, name, original, key) in members:
                             value = decode(raw, shape, kind, offset)
                             if value.shape != original.shape:
@@ -246,8 +354,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                             setattr(owner, name, value)
                 if prefetch and next_group in pages:
                     fill(int(layer[1]) + 1)
-                if layer:
-                    began_compute = time.perf_counter()
+                began_compute = time.perf_counter()
             except Exception:
                 release()
                 raise
@@ -255,7 +362,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
         def release(*_):
             nonlocal began_compute
             if began_compute is not None:
-                profile["decoder_compute_s"] += time.perf_counter() - began_compute
+                profile[f"{phase}_compute_s"] += time.perf_counter() - began_compute
                 began_compute = None
             for owner, name, original, _key in entries:
                 setattr(owner, name, original)
@@ -300,37 +407,28 @@ def main():
                      help="Number of vocabulary rows in each output projection request")
     cli.add_argument("--prefetch-mib", type=int, choices=(640, 1152), default=640,
                      help="Maximum checkpoint payload in queued decoder pages")
+    cli.add_argument("--overlap-startup", action="store_true",
+                     help="Fetch the safetensors header alongside tokenizer metadata")
+    cli.add_argument("--embedding-mode", choices=("separate", "shared", "merged"), default="separate",
+                     help="Schedule the two embedding tables independently, together, or together with small gaps")
     args = cli.parse_args()
     if args.max_new_tokens < 1:
         cli.error("--max-new-tokens must be positive")
     started = time.perf_counter()
-    w = Weights(args.base_url, progress=args.progress)
-    header_s = time.perf_counter() - started
     if args.action == "probe":
         import hashlib
+        w = Weights(args.base_url, progress=args.progress)
         data, shape, dtype = w.slice("embed_tokens.weight", args.row, 1)
         print(json.dumps(dict(row=args.row, shape=shape, dtype=dtype, sha256=hashlib.sha256(data).hexdigest())))
     else:
-        if args.progress:
-            print("Cabeçalho recebido; lendo configuração e tokenizer…", file=sys.stderr, flush=True)
+        w, cfg, tokenizer, startup = load_startup(
+            args.base_url, args.http_workers, args.progress, args.overlap_startup)
         import torch
-        from transformers import AutoConfig, AutoTokenizer
-        with TemporaryDirectory() as tmp:
-            def download_metadata(filename):
-                destination = Path(tmp, filename)
-                with urlopen(f"{w.base_url}/{filename}", timeout=90) as response:
-                    destination.write_bytes(response.read(64 * 1024**2 + 1))
-                if destination.stat().st_size > 64 * 1024**2:
-                    raise ValueError(f"Metadata file too large: {filename}")
-
-            files = ("config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja")
-            with ThreadPoolExecutor(max_workers=min(args.http_workers, len(files))) as pool:
-                list(pool.map(download_metadata, files))
-            cfg = AutoConfig.from_pretrained(tmp, local_files_only=True)
-            tokenizer = AutoTokenizer.from_pretrained(tmp, local_files_only=True)
+        tokenize_started = time.perf_counter()
         ids = tokenizer.apply_chat_template([{"role": "user", "content": args.prompt}],
                                             add_generation_prompt=True, tokenize=True,
                                             return_tensors="pt", return_dict=False)
+        startup["tokenization_s"] = time.perf_counter() - tokenize_started
         # Keep generation inputs on CPU even though inactive parameters live on meta.
         class TokenTiming:
             first = None
@@ -346,13 +444,14 @@ def main():
                 pass
 
         timing = TokenTiming()
-        metadata_and_import_s = time.perf_counter() - started - header_s
+        model_started = time.perf_counter()
         profile = {}
         with ThreadPoolExecutor(max_workers=args.http_workers) as pool, torch.inference_mode():
             model = build_model(cfg.text_config, w, pool, args.http_workers,
                                 prefetch=args.prefetch_next_layer, prefetch_depth=args.prefetch_depth,
                                 page_bytes=args.decoder_page_mib * 1024**2, head_rows=args.head_page_rows,
-                                prefetch_bytes=args.prefetch_mib * 1024**2, profile=profile)
+                                prefetch_bytes=args.prefetch_mib * 1024**2, embedding_mode=args.embedding_mode,
+                                profile=profile)
             generation_started = time.perf_counter()
             if args.progress:
                 print("Gerando com leitura de pesos sob demanda…", file=sys.stderr, flush=True)
@@ -374,9 +473,8 @@ def main():
                               checkpoint_bytes=w.bytes_read, range_requests=w.requests,
                               prefetch=args.prefetch_next_layer, prefetch_depth=args.prefetch_depth, decoder_page_mib=args.decoder_page_mib,
                               head_page_rows=args.head_page_rows, prefetch_mib=args.prefetch_mib,
-                              header_s=header_s,
-                              metadata_and_import_s=metadata_and_import_s,
-                              model_build_s=generation_started-started-header_s-metadata_and_import_s,
+                              overlap_startup=args.overlap_startup, embedding_mode=args.embedding_mode,
+                              model_build_s=generation_started-model_started, **startup,
                               http_setup_worker_s=w.http_setup_s, http_body_worker_s=w.http_body_s,
                               **profile)), file=sys.stderr)
         print(tokenizer.decode(out[0, ids.shape[1]:], skip_special_tokens=True))
