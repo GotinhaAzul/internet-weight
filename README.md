@@ -1,5 +1,7 @@
 # internet-weight
 
+Para conversar sem guardar pesos em disco, veja [Web Chat: Gemma 4 E2B Q4 pela web → RAM](WEB-CHAT.md).
+
 Protótipo de inferência local com pesos em disco, RAM ou na web. O caminho
 principal usa **llama.cpp e GGUF**. O experimento Gemma 4 BF16, que busca os
 pesos densos por HTTP, continua disponível pela mesma TUI como backend separado.

@@ -4,12 +4,16 @@ import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess
 import sys
 import tempfile
 from threading import Thread
+from urllib.parse import urlsplit
+
+from web_gguf import fetch_ranges
 
 ROOT = Path(__file__).resolve().parent
 DATA = b"GGUF" + bytes(range(256)) * 256
@@ -38,7 +42,26 @@ def main():
 
         def do_GET(self):
             request_range = self.headers.get("Range")
-            seen.append((self.path, request_range))
+            route = urlsplit(self.path).path
+            seen.append((route, request_range))
+            if route.startswith("/parallel"):
+                match = re.fullmatch(r"bytes=(\d+)-(\d+)", request_range or "")
+                if not match:
+                    self.send_error(416)
+                    return
+                lo, hi = map(int, match.groups())
+                if not 0 <= lo <= hi < len(data):
+                    self.send_error(416)
+                    return
+                body = data[lo:hi+1]
+                if route == "/parallel-corrupt":
+                    body = bytes([body[0]^1])+body[1:]
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {lo}-{hi}/{len(data)}")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if self.path == "/resume" and request_range is None:
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(data)))
@@ -55,7 +78,9 @@ def main():
             self.end_headers()
             self.wfile.write(data[start:])
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Origin) as http, tempfile.TemporaryDirectory() as tmp:
+    scratch=ROOT/".tmp"
+    scratch.mkdir(exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Origin) as http, tempfile.TemporaryDirectory(dir=scratch) as tmp:
         thread = Thread(target=http.serve_forever, daemon=True)
         thread.start()
         assert not list(Path(tmp).iterdir())
@@ -71,10 +96,10 @@ def main():
             probe = Path(tmp)/"probe"
             probe.write_text(f"#!{sys.executable}\n{native_fd_probe}\n")
             probe.chmod(0o700)
-            def probe_run(route, sha=sha_data):
+            def probe_run(route, sha=sha_data, extra=()):
                 return subprocess.run([sys.executable, str(ROOT/"web_gguf.py"),
                     "--url", f"http://127.0.0.1:{http.server_port}{route}", "--size", str(len(data)),
-                    "--sha256", sha, "--", str(probe)],
+                    "--sha256", sha, *extra, "--", str(probe)],
                     cwd=tmp, capture_output=True, text=True, timeout=15)
             red = probe_run("/bad-digest", "0"*64)
             assert red.returncode == 2 and not red.stdout and "SHA-256" in red.stderr, red
@@ -86,6 +111,22 @@ def main():
             assert set(Path(tmp).iterdir()) == {probe}
             print("RED: incorrect digest stops before the loader; GREEN: interrupted download resumes, "
                   "and the loader sees exactly the verified bytes in sealed anonymous RAM.")
+            corrupt=probe_run("/parallel-corrupt",extra=("--ranges","4"))
+            assert corrupt.returncode==2 and not corrupt.stdout and "SHA-256" in corrupt.stderr,corrupt
+            ranged=probe_run("/parallel",extra=("--ranges","4"))
+            assert ranged.returncode==0 and ranged.stdout.strip()==sha_data,ranged
+            fd=os.memfd_create("parallel-test")
+            try:
+                offsets=list(range(0,len(data),CHUNK))
+                prefix=len(seen)
+                fetched=fetch_ranges(fd,f"http://127.0.0.1:{http.server_port}/parallel",
+                                     len(data),sha_data,lambda *_:None,4,page_bytes=CHUNK)
+                assert fetched==len(offsets) and os.pread(fd,len(data),0)==data
+                assert sorted(x[1] for x in seen[prefix:])==sorted(
+                    f"bytes={start}-{min(start+CHUNK,len(data))-1}" for start in offsets)
+            finally:
+                os.close(fd)
+            print("Parallel HTTP: corrupted 206 rejected before exec; valid pages reconstructed the pinned sealed memfd.")
             if args.fixture:
                 from iw import Config, command
                 opts = dict(model="gemma-q4", llama=str(args.llama.resolve()), tokens="4",
