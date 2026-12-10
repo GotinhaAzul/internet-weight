@@ -71,3 +71,13 @@ Mesmos prompt, revisão BF16, oito workers HTTP, quatro threads locais, uma saí
 | 4 camadas, 128 MiB | 538,21 | 0,001858 | 161 | 1.373.102.080 | 321,38 | 1,507 |
 
 A queda de TTFT observada foi de **47,8%**. Na segunda rodada, a fila antecipada atingiu 584.662.022 bytes, a taxa útil global foi 16,46 MiB/s e o cabeçalho mais metadados/importação consumiram 47,66 s. O decoder teve 13 camadas antecipadas prontas quando solicitadas. O cliente acumulou 2039,98 s de espera até a resposta e 754,05 s de leitura do corpo, somados por worker. Essas somas incluem sobreposição e espera de CDN/proxy. O teste comparou as duas configurações com pesos oficiais via web. A comparação com a cópia do desktop ainda está pendente.
+
+## Comparação com a banda útil da mesma origem
+
+A reprodução sem cálculo dos mesmos 1.143.108.620 bytes dos blocos 0 a 5 levou 34,46 s com páginas de até 128 MiB (12 intervalos, 31,63 MiB/s) e 26,52 s com páginas de até 192 MiB (7 intervalos, 41,11 MiB/s). O primeiro caso preserva o conjunto exato de intervalos do ensaio com cálculo de 46,23 s. A reprodução agenda até oito requisições imediatamente. A engine respeita a fila antecipada e a ordem do cálculo, de modo que a diferença mede margem nas condições observadas, junto com a variação do endpoint.
+
+A leitura de uma janela de 640 MiB da tabela de saída, com oito workers, levou 54,30 s em 16 intervalos de 40 MiB e 15,27 s em oito intervalos de 80 MiB. A segunda sequência veio logo depois da primeira. As taxas úteis foram 11,79 e 41,91 MiB/s. Isso justifica avaliar páginas maiores, sem atribuir a diferença toda ao tamanho de página em um único par de amostras.
+
+```sh
+python bench_decoder_network.py
+```
