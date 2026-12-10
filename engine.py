@@ -102,7 +102,8 @@ class Weights:
         return self.read(lo, hi - lo), shape, kind
 
 
-def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefetch_depth=1, page_bytes=MAX_PAGE, head_rows=8192, profile=None):
+def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefetch_depth=1, page_bytes=MAX_PAGE, head_rows=8192,
+                prefetch_bytes=MAX_PREFETCH_BYTES, profile=None):
     import torch
     from transformers import Gemma4ForCausalLM
 
@@ -209,7 +210,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                 if key not in pages:
                     break
                 size, schedule = pages[key]
-                if queued + size > MAX_PREFETCH_BYTES:
+                if queued + size > prefetch_bytes:
                     break
                 pending[key] = schedule()
                 queued += size
@@ -291,12 +292,14 @@ def main():
     cli.add_argument("--progress", action="store_true")
     cli.add_argument("--prefetch-next-layer", action="store_true",
                      help="Read upcoming decoder weights within a bounded lookahead")
-    cli.add_argument("--prefetch-depth", type=int, choices=range(1, 5), default=1,
+    cli.add_argument("--prefetch-depth", type=int, choices=range(1, 7), default=1,
                      help="Maximum number of queued decoder layers when prefetch is enabled")
     cli.add_argument("--decoder-page-mib", type=int, choices=(64, 128, 192), default=64,
                      help="Maximum size when merging adjacent decoder tensor reads")
     cli.add_argument("--head-page-rows", type=int, choices=(8192, 16384), default=8192,
                      help="Number of vocabulary rows in each output projection request")
+    cli.add_argument("--prefetch-mib", type=int, choices=(640, 1152), default=640,
+                     help="Maximum checkpoint payload in queued decoder pages")
     args = cli.parse_args()
     if args.max_new_tokens < 1:
         cli.error("--max-new-tokens must be positive")
@@ -349,7 +352,7 @@ def main():
             model = build_model(cfg.text_config, w, pool, args.http_workers,
                                 prefetch=args.prefetch_next_layer, prefetch_depth=args.prefetch_depth,
                                 page_bytes=args.decoder_page_mib * 1024**2, head_rows=args.head_page_rows,
-                                profile=profile)
+                                prefetch_bytes=args.prefetch_mib * 1024**2, profile=profile)
             generation_started = time.perf_counter()
             if args.progress:
                 print("Gerando com leitura de pesos sob demanda…", file=sys.stderr, flush=True)
@@ -370,7 +373,8 @@ def main():
                               end_to_end_tokens_s=count/elapsed, peak_rss_bytes=peak, peak_vram_bytes=0,
                               checkpoint_bytes=w.bytes_read, range_requests=w.requests,
                               prefetch=args.prefetch_next_layer, prefetch_depth=args.prefetch_depth, decoder_page_mib=args.decoder_page_mib,
-                              head_page_rows=args.head_page_rows, header_s=header_s,
+                              head_page_rows=args.head_page_rows, prefetch_mib=args.prefetch_mib,
+                              header_s=header_s,
                               metadata_and_import_s=metadata_and_import_s,
                               model_build_s=generation_started-started-header_s-metadata_and_import_s,
                               http_setup_worker_s=w.http_setup_s, http_body_worker_s=w.http_body_s,
