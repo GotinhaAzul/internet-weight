@@ -1,6 +1,7 @@
 """Compare generated tokens against Transformers on a tiny random Gemma 4."""
 import contextlib
 import io
+import json
 import re
 import sys
 from unittest.mock import patch
@@ -55,10 +56,13 @@ def main():
             return response
 
         output = io.StringIO()
+        diagnostics = io.StringIO()
         with patch("engine.urlopen", serve), patch.object(sys, "argv", [
             "engine.py", "generate", "--prompt", "hello", "--max-new-tokens", "3"
-        ]), contextlib.redirect_stdout(output):
+        ]), contextlib.redirect_stdout(output), contextlib.redirect_stderr(diagnostics):
             engine.main()
+        stats = next(json.loads(line) for line in diagnostics.getvalue().splitlines() if line.startswith("{"))
+        assert stats["token_ids"] == expected[0, 1:].tolist()
         result = output.getvalue()
         assert result.strip() == tok.decode(expected[0, 1:], skip_special_tokens=True).strip()
         print("Tiny Gemma generation matched:", repr(result.strip()))
