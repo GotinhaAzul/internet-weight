@@ -46,7 +46,7 @@ def auxiliary(weights, workers):
                               body_worker_s=weights.http_body_s-body)), flush=True)
 
 
-def head(weights, workers):
+def head(weights, workers, reverse=False):
     _, _, shape, _ = weights.span("embed_tokens.weight")
     step = 16384
     spans = [weights.span("embed_tokens.weight", first, min(step, shape[0]-first))[:2]
@@ -56,7 +56,8 @@ def head(weights, workers):
         lo, hi = span
         return len(weights.read(lo, hi - lo))
 
-    for variant in ("windows", "rolling"):
+    order = ("windows", "rolling")
+    for variant in reversed(order) if reverse else order:
         setup, body = weights.http_setup_s, weights.http_body_s
         started = perf_counter()
         payload = 0
@@ -81,8 +82,13 @@ def head(weights, workers):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=("auxiliary", "head"))
+    parser.add_argument("--reverse", action="store_true", help="Reverse the head replay order")
     args = parser.parse_args()
-    (auxiliary if args.phase == "auxiliary" else head)(Weights(), 8)
+    weights = Weights()
+    if args.phase == "head":
+        head(weights, 8, reverse=args.reverse)
+    else:
+        auxiliary(weights, 8)
 
 
 if __name__ == "__main__":
