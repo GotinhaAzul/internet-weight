@@ -5,7 +5,7 @@ import json
 import math
 from pathlib import Path
 import re
-from threading import Lock
+from threading import Lock, local
 import time
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -33,13 +33,15 @@ class ShardedWeights:
         self.trace = open(Path(trace), "x", encoding="utf-8", buffering=1) if trace else None
         self.started = time.perf_counter()
         self.event = telemetry
-        self.client = None
+        self.httpx = None
+        self.clients = []
+        self.session = local()
         self.transport_errors = (OSError, TimeoutError)
         if http2:
             import httpx
             import ssl
-            self.client = httpx.Client(http2=True, follow_redirects=True, max_redirects=7,
-                                       verify=ssl.create_default_context(), timeout=60)
+            self.httpx = httpx
+            self.ssl = ssl.create_default_context()
             self.transport_errors += (httpx.HTTPError,)
         index_url = f"{self.base_url}/model.safetensors.index.json"
         with urlopen(index_url, timeout=60) as res:
@@ -88,9 +90,18 @@ class ShardedWeights:
 
     @contextmanager
     def _response(self, shard, start, end, direct=None):
-        if self.client is not None:
+        if self.httpx is not None:
+            # A persistent connection per worker avoids concurrent mutation of
+            # the H2 settings state seen under multiplexed writes.
+            client = getattr(self.session, "client", None)
+            if client is None:
+                client = self.httpx.Client(http2=True, follow_redirects=True, max_redirects=7,
+                                          verify=self.ssl, timeout=60)
+                self.session.client = client
+                with self.lock:
+                    self.clients.append(client)
             url = direct or self.base_url + f"/{shard}?iw_range={start}-{end}"
-            with self.client.stream("GET", url, headers={"Range": f"bytes={start}-{end}",
+            with client.stream("GET", url, headers={"Range": f"bytes={start}-{end}",
                                     "Accept-Encoding": "identity"}) as res:
                 yield (res.status_code, res.headers, str(res.url), res.http_version,
                        res.iter_raw(chunk_size=1024**2))
@@ -103,8 +114,8 @@ class ShardedWeights:
                     lambda: res.read1(1024**2), b"")
 
     def close(self):
-        if self.client is not None:
-            self.client.close()
+        for client in self.clients:
+            client.close()
         if self.trace is not None:
             self.trace.close()
 
