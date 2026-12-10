@@ -1,0 +1,61 @@
+diff --git a/tools/completion/completion.cpp b/tools/completion/completion.cpp
+index 94c04e9..352824e 100644
+--- a/tools/completion/completion.cpp
++++ b/tools/completion/completion.cpp
+@@ -691,6 +691,11 @@ int llama_completion(int argc, char ** argv) {
+                 const bool is_last_batch = (n_consumed >= (int) embd_inp.size());
+                 const bool save_now = session_do_save && is_last_batch;
+                 session_tokens.insert(session_tokens.end(), embd.begin(), embd.end());
++                if (iw_stats) {
++                    std::fprintf(stderr, "{\"iw_event\":\"%s\",\"batch_tokens\":%zu,\"context_tokens\":%d}\n",
++                                 iw_tokens ? "decode" : "prefill", embd.size(), n_past);
++                    std::fflush(stderr);
++                }
+                 if (!common_prompt_batch_decode(ctx, session_tokens, embd.size(), n_past, params.n_batch, path_session, save_now)) {
+                     return 1;
+                 }
+diff --git a/src/llama-ple-web.cpp b/src/llama-ple-web.cpp
+index d5d94e9..910736c 100644
+--- a/src/llama-ple-web.cpp
++++ b/src/llama-ple-web.cpp
+@@ -235,12 +235,31 @@ struct llama_ple_web::impl {
+             attached.handles.push_back(easy);
+         }
+ 
++        if (telemetry) {
++            std::fprintf(stderr, "{\"iw_event\":\"ple_wait\",\"web_received_bytes\":%llu,\"web_inflight\":%zu}\n",
++                         static_cast<unsigned long long>(bytes), reads.size());
++            std::fflush(stderr);
++        }
++        auto last_progress = start;
+         int pending = 0;
+         do {
+             if (curl_multi_perform(multi.get(), &pending) != CURLM_OK ||
+                 (pending && curl_multi_poll(multi.get(), nullptr, 0, 1000, nullptr) != CURLM_OK)) {
+                 throw std::runtime_error("PLE web: concurrent range transfer failed");
+             }
++            if (telemetry && pending) {
++                const auto now = std::chrono::steady_clock::now();
++                if (now - last_progress >= std::chrono::milliseconds(250)) {
++                    auto transferred = bytes;
++                    for (const auto & r : reads) {
++                        transferred += r.body.size();
++                    }
++                    std::fprintf(stderr, "{\"iw_event\":\"io\",\"web_received_bytes\":%llu,\"web_inflight\":%d}\n",
++                                 static_cast<unsigned long long>(transferred), pending);
++                    std::fflush(stderr);
++                    last_progress = now;
++                }
++            }
+         } while (pending);
+ 
+         int msgs = 0;
+@@ -286,7 +305,7 @@ struct llama_ple_web::impl {
+             const double wait = std::chrono::duration<double, std::milli>(
+                     std::chrono::steady_clock::now() - start).count();
+             std::fprintf(stderr, "{\"iw_event\":\"ple\",\"checkpoint_bytes\":%llu,"
+-                    "\"range_requests\":%llu,\"ram_hits\":%llu,\"web_batch_ms\":%.2f}\n",
++                    "\"range_requests\":%llu,\"ram_hits\":%llu,\"web_inflight\":0,\"web_batch_ms\":%.2f}\n",
+                     static_cast<unsigned long long>(bytes), static_cast<unsigned long long>(requests),
+                     static_cast<unsigned long long>(hits), wait);
+             std::fflush(stderr);

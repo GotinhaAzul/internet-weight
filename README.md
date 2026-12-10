@@ -19,12 +19,30 @@ caminho: `python3 iw.py --path /caminho/modelo.gguf`. Use as setas e Enter para
 editar, R para rodar, L para alternar saída/log, PgUp/PgDn para navegar,
 Esc para cancelar e Q para sair. Ctrl+U limpa um campo em edição.
 
-Durante a geração, acompanhe **tempo até o primeiro token, tokens/s, ID do
-último token, RAM do processo, I/O físico no Linux** e, quando o backend
-fornece, VRAM e tráfego da web. Métricas indisponíveis ficam como **—**.
-No llama.cpp, o valor de VRAM é o uso global das GPUs dedicadas reportadas,
-não uma atribuição ao processo. A captura da taxa vem da geração de tokens,
-não do tamanho do texto exibido.
+O painel mostra **a operação atual**, o tempo nela e o total. No Gemma
+paginado, distingue embeddings, leitura e execução de uma camada e projeção
+dos logits. No llama.cpp, mostra carregamento, prompt, decodificação e espera
+por linhas PLE quando aplicável. **D** alterna painel em tela cheia;
+**L** alterna a saída e o log.
+
+- **Rede:** bytes de pesos recebidos, MiB/s recente, requisições em andamento
+  quando o backend reporta e gráfico dos últimos segundos.
+- **Geração:** tokens/s, tempo até o primeiro token, progresso até o limite
+  configurado e gráfico de tokens produzidos por intervalo.
+- **ETA:** em Web → RAM, usa o tamanho conhecido do GGUF. Durante a geração,
+  estima o tempo até o limite de tokens (o modelo pode terminar antes).
+  Não há ETA para a primeira resposta no BF16 paginado nem para um download
+  parado ou sem amostras suficientes.
+- **Recursos:** RAM do processo, CPU e I/O físico no Linux; VRAM quando
+  disponível. O llama.cpp reporta VRAM global da GPU; PyTorch, pico do
+  processo. Métricas indisponíveis ficam como **—**.
+
+Se já compilou o llama.cpp deste projeto, rode `bash build_llama.sh` novamente
+com o backend de antes para habilitar os novos eventos nativos. A atualização
+aplica só o patch de telemetria, sem apagar seu checkout.
+
+Para reproduzir o painel em um terminal real com servidor HTTP de teste:
+`python3 smoke_test.py --dashboard`, no ambiente virtual do Gemma.
 
 | Backend | Disco | RAM | Web |
 | --- | --- | --- | --- |

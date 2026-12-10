@@ -4,7 +4,7 @@ import json
 import re
 import sys
 import subprocess
-from threading import Thread
+from threading import Event, Thread
 from urllib.parse import urlsplit
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -44,6 +44,9 @@ def main():
         shard = (root / "model.safetensors").read_bytes()
         header_end = 8 + int.from_bytes(shard[:8], "little")
         header = json.loads(shard[8:header_end])
+        first_layer_start = header_end + min(v["data_offsets"][0] for k, v in header.items()
+                                             if k.startswith(PREFIX + "layers.0."))
+        layer_gate = Event()
         next_layer_start = header_end + min(v["data_offsets"][0] for k, v in header.items()
                                             if k.startswith(PREFIX + "layers.1."))
         auxiliary_start = header_end + min(header[PREFIX + key]["data_offsets"][0] for key in (
@@ -78,6 +81,8 @@ def main():
                     if not 0 <= start <= end < len(shard):
                         self.send_error(416)
                         return
+                    if lane == "dashboard" and start == first_layer_start:
+                        layer_gate.wait(20)
                     body = shard[start:end + 1]
                     if (lane, start, end - start + 1) in changed_web_ranges:
                         body = bytes([body[0] ^ 2]) + body[1:]
@@ -103,6 +108,12 @@ def main():
                         "--base-url", f"http://127.0.0.1:{server.server_port}/{lane}",
                         "--prompt", "hello world hello", "--max-new-tokens", "3", *options,
                     ], cwd=client, text=True, capture_output=True, timeout=90)
+
+                if "--dashboard" in sys.argv[1:]:
+                    from test_dashboard import check_pty
+                    check_pty([sys.executable, str(Path(__file__).with_name("iw.py")), "--model", "gemma",
+                               "--source", "web", "--origin", f"http://127.0.0.1:{server.server_port}/dashboard",
+                               "--prompt", "hello world hello", "--tokens", "3", "--threads", "2"], layer_gate)
 
                 good = cli("good")
                 assert good.returncode == 0, good.stderr

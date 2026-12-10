@@ -248,13 +248,14 @@ def terminal_test(cmd):
         wait_for(b"CONFIGURA")
         os.write(master, b"r")
         wait_for(b"Executando")
-        wait_for(b"tok/s")
+        wait_for(b"Buscando linhas PLE")
+        wait_for(b"Web:")
         assert "Concluído".encode() not in seen, "metrics were not visible before exit"
         wait_for("Concluído".encode())
         assert b"Web:" in seen and b"RAM do processo" in seen
         os.write(master, b"q")
         assert proc.wait(timeout=5) == 0
-        print("TUI: PTY showed live token rate during actual llama.cpp generation, then completion.")
+        print("TUI: PTY showed an actual PLE HTTP wait, then completion.")
     finally:
         if proc.poll() is None:
             proc.kill()

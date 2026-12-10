@@ -6,6 +6,7 @@ backend="${1:-cpu}"
 repo="$root/.llama.cpp"
 pin=758aae5ae0839f5fffb3aafc3bfa3c1da98269b0
 patch="$root/qwen4-ple-web/llama.cpp.patch"
+telemetry="$root/qwen4-ple-web/telemetry.patch"
 flags=(-DGGML_CUDA=OFF -DGGML_HIP=OFF -DGGML_VULKAN=OFF -DGGML_METAL=OFF)
 case "$backend" in
   cpu) ;;
@@ -32,8 +33,21 @@ elif [[ "$head" != "$pin" ]]; then
   exit 2
 fi
 if ! git -C "$repo" apply --reverse --check "$patch" 2>/dev/null; then
-  git -C "$repo" apply --check "$patch"
-  git -C "$repo" apply "$patch"
+  if git -C "$repo" apply --check "$patch" 2>/dev/null; then
+    git -C "$repo" apply "$patch"
+  elif git -C "$repo" apply --check "$telemetry" 2>/dev/null; then
+    # Upgrade an existing checkout with the previous PLE patch in place.
+    # Only our telemetry hunks are changed; revert them if the full patch isn't present.
+    git -C "$repo" apply "$telemetry"
+    if ! git -C "$repo" apply --reverse --check "$patch" 2>/dev/null; then
+      git -C "$repo" apply --reverse "$telemetry"
+      echo "Não reconheci a versão do patch em .llama.cpp; mantive o checkout." >&2
+      exit 2
+    fi
+  else
+    echo "O patch não se aplica ao checkout .llama.cpp atual. Nenhum arquivo foi substituído." >&2
+    exit 2
+  fi
 fi
 cmake -S "$repo" -B "$repo/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_PLE_WEB=ON \
   -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF "${flags[@]}"
