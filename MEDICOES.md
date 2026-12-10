@@ -31,3 +31,18 @@ O teste HTTP reduzido manteve os IDs `[4, 4, 4]`, os intervalos e os casos de er
 Medição dos mesmos quatro arquivos auxiliares, em ordem serial, paralela, paralela, serial. Os tempos foram 47,45 s, 11,61 s, 31,30 s e 47,02 s. A engine passou a buscar esses arquivos concorrentemente, respeitando `--http-workers`. O teste HTTP reduzido voltou a confirmar os mesmos três IDs, os mesmos intervalos de pesos e os erros esperados.
 
 A variação das duas medições de 40 MiB com oito workers foi de 10,82 a 20,09 MiB/s. Isso ainda impede estimar um único limite de banda para a VM.
+
+## Seis primeiros blocos do decoder oficial
+
+PyTorch BF16 na CPU, quatro threads de cálculo e oito workers HTTP. A amostra começa antes do carregamento do bloco 0 e para após o cálculo do bloco 5. A busca antecipada foi limitada aos mesmos seis blocos nas duas execuções. As amostras ocorreram nessa ordem, com uma geração completa em paralelo. Os tempos excluem inicialização, embeddings e projeção final.
+
+| Profundidade | Bytes HTTP | Tempo (s) | Espera (s) | Cálculo (s) | Pico RSS (bytes) | Bytes na fila, pico |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1.143.108.620 | 107,90 | 107,76 | 0,104 | 958.627.840 | 212.364.290 |
+| 4 | 1.143.108.620 | 69,47 | 69,33 | 0,104 | 1.269.100.544 | 584.662.022 |
+
+A profundidade 4 reduziu o tempo de parede da amostra em 35,6% e aumentou o pico de RSS em cerca de 296 MiB. A banda útil observada subiu de 10,10 para 15,69 MiB/s. A fila experimental tem teto de 640 MiB de pesos. A camada em execução e a memória temporária de leitura, PyTorch e ativações entram no pico de RSS além da fila. O teste HTTP reduzido confirma paridade de IDs e igualdade do conjunto de intervalos nos modos sem prefetch, com profundidade 1 e com profundidade 4.
+
+```sh
+OMP_NUM_THREADS=4 python engine.py generate --http-workers 8 --prefetch-next-layer --prefetch-depth 4 --progress
+```
