@@ -9,11 +9,11 @@ from iw_tui import display_frame
 
 def check_state():
     dash = Dashboard(token_limit=10, now=1)
-    dash.apply({"iw_event": "phase", "phase": "weights", "detail": "Camada 1/2"}, 1)
+    dash.apply({"iw_event": "phase", "phase": "weights", "detail": "Layer 1/2"}, 1)
     dash.apply({"iw_event": "io", "web_received_bytes": 50, "web_inflight": 2}, 2)
     assert dash.phase == "weights" and dash.download_eta(2) is None
     dash.apply({"iw_event": "ple_wait"}, 3)
-    assert "Buscando linhas PLE" in display_frame(dash, 3, 80, 25)[0][1]
+    assert "Fetching PLE rows" in display_frame(dash, 3, 80, 25)[0][1]
     dash.apply({"iw_event": "ple", "checkpoint_bytes": 55}, 4)
     assert dash.phase == "weights" and dash.ple_at is None
     # An unknown length must never be inferred from the HTTP object's full size.
@@ -61,15 +61,15 @@ def check_pty(cmd, gate):
         assert marker in seen, seen[-4000:]
 
     try:
-        wait_for(b"CONFIGURA")
+        wait_for(b"SETTINGS")
         os.write(m, b"r")
         # The real server has not returned this layer's weights yet. If the
         # backend never reports the phase, the test times out before release.
-        wait_for(b"Camada 1/2")
+        wait_for(b"Layer 1/2")
         wait_for(b"Web:")
-        assert "Concluído".encode() not in seen
+        assert "Completed".encode() not in seen
         gate.set()
-        wait_for("Concluído".encode())
+        wait_for("Completed".encode())
         os.write(m, b"dq")
         assert proc.wait(timeout=5) == 0
         print("OK: real terminal showed layer 1/2 during an HTTP wait, then completed inference.")

@@ -1,17 +1,16 @@
-# Qwen4-35B-A3B: experts pela web
+# Qwen4-35B-A3B: stream experts from the web
 
-Este é o caminho usado na gravação. O programa busca os pesos por HTTP e
-executa o modelo localmente. É uma prova de conceito, não uma recomendação
-para substituir streaming de pesos via SSD.
+This is the mode used in the recording. It fetches weights over HTTP and runs
+inference locally. It's a proof of concept, not a replacement for SSD streaming.
 
-## Rodar no Linux
+## Run on Linux
 
-Você precisa de Python 3 com `curses`, Git, CMake, compiladores C/C++ e
-libcurl de desenvolvimento 7.85 ou mais recente. Use um ambiente de teste
-com swap já desativado e RAM livre além do pico estimado do programa.
-O launcher recusa ambientes com swap ativo.
+You'll need Python 3 with `curses`, Git, CMake, C and C++ compilers, and
+libcurl development headers (7.85 or later). Use a test environment with
+swap already disabled and more free RAM than the estimated process peak.
+The launcher refuses to run when swap is active.
 
-Da raiz do repositório:
+From the repository root:
 
 ```sh
 cd experiments/qwen4-web
@@ -33,29 +32,26 @@ python iw.py --model qwen-sparse --source web \
   --threads 20 --range-gap-kib 768
 ```
 
-A pasta de saída precisa ser nova. Na TUI, pressione **R** para iniciar.
-O número **20** controla as leituras HTTP concorrentes; a inferência usou
-quatro threads de CPU, contexto de 256 e temperatura zero. A opção de
-768 KiB agrupa intervalos próximos para reduzir pedidos ao servidor;
-ela pode transferir bytes extras e é desativada por padrão.
+Use a new output directory. Press **R** in the terminal UI to start.
+`--threads 20` sets the HTTP worker count; inference used four CPU threads,
+a 256-token context, and temperature zero. The optional 768 KiB setting
+groups nearby ranges, trading extra bytes for fewer requests. It is off by default.
 
-## Dados do teste filmado
+## Data from the recorded run
 
-- [Eventos de execução](evidence/events.jsonl) e [saída do modelo](evidence/stdout.txt).
-- **2m54s** da tecla R ao primeiro token e **3m50s** até a TUI indicar conclusão.
-  As três etapas após o primeiro token levaram **18,5 s por token**, em média.
-  Os tempos dos eventos da CLI têm um ponto de partida diferente: o lançamento
-  da CLI ocorreu depois da preparação dos pesos fixos.
-- **5.724.315.648 bytes** de pico estimado. É uma estimativa do experimento,
-  não o total de RAM exigido pelo sistema.
-- O GGUF principal tem **13,39 GB**; cerca de **3,20 GB** foram preparados em
-  RAM antes de executar. Durante a geração, a busca de experts transferiu
-  **1,27 GB** em **3.202** intervalos planejados, incluindo bytes extras do
-  agrupamento. A tabela n-gram BF16 é consultada separadamente, sob demanda,
-  e não entra nessa soma. Nenhum arquivo de pesos foi gravado.
-- Os pesos de origem são a [revisão fixa da quantização IQ2_S do ISTA-DASLab](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/e16ce2d2a5dd6d30fbb0b65b53b98043a484ffce).
-  O repositório não redistribui os pesos.
+- [Run events](evidence/events.jsonl) and [model output](evidence/stdout.txt).
+- **2 min 54 s** from pressing R to the first token; **3 min 50 s** until the
+  terminal UI reported completion. The three steps after the first token took
+  **18.5 s per token** on average. CLI timestamps start later, after the
+  fixed-weight staging step.
+- **5,724,315,648 bytes** estimated peak memory. This is a run estimate, not
+  the total RAM required by the system.
+- The main GGUF is **13.39 GB**. About **3.20 GB** was staged in RAM before
+  inference. Expert reads transferred **1.27 GB** across **3,202** planned
+  ranges, including bytes overread by grouping. On-demand reads of the
+  separate BF16 n-gram table are not included. No weight file was written.
+- Source weights: [ISTA-DASLab IQ2_S at a pinned revision](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/e16ce2d2a5dd6d30fbb0b65b53b98043a484ffce).
+  This repository does not redistribute weights.
 
-A velocidade depende da rede e da disponibilidade da hospedagem. O teste
-de quatro tokens não mede qualidade de resposta nem desempenho sustentado
-em uma conversa.
+Throughput depends on the network and the weight host. This four-token run
+does not measure answer quality or sustained chat performance.

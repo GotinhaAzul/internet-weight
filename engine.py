@@ -374,7 +374,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
             ids = kwargs.get("input_ids")
             if ids is None or kwargs.get("inputs_embeds") is not None or kwargs.get("per_layer_inputs") is not None:
                 return
-            step("embeddings", "tokens e projeção por camada")
+            step("embeddings", "tokens and per-layer projection")
             started = time.perf_counter()
             unique, inverse = ids.unique(return_inverse=True)
             jobs = embedding_ranges(weights, scales, unique.tolist(), merge=embedding_mode == "merged")
@@ -453,7 +453,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
             else:
                 results = iter(parallel(head_chunk, offsets))
             for row in offsets:
-                detail = f"Bloco {row // step + 1}/{math.ceil(rows / step)}"
+                detail = f"Block {row // step + 1}/{math.ceil(rows / step)}"
                 event("phase", phase="logits_wait", detail=detail)
                 started = time.perf_counter()
                 value = next(results)
@@ -477,7 +477,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
         next_group = f"layers.{int(layer[1]) + 1}" if layer else None
         phase = "decoder" if layer else "auxiliary"
         began_compute = None
-        detail = f"Camada {int(layer[1])+1}/{config.num_hidden_layers}" if layer else group
+        detail = f"Layer {int(layer[1])+1}/{config.num_hidden_layers}" if layer else group
         for lo, hi, shape, kind, entry in sorted(
             ((*weights.span(entry[3]), entry) for entry in entries), key=lambda item: item[0]
         ):
@@ -620,7 +620,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                        selected_expert_bytes=expert_bytes,
                        ranges=[dict(expert=idx, projection=expert_keys[proj], virtual_start=lo,
                                     bytes=hi-lo) for idx, proj, lo, hi, _, _ in ranges])
-                detail = f"Camada {layer_number+1}/{config.num_hidden_layers} · {len(expert_ids)}/{config.num_experts} especialistas"
+                detail = f"Layer {layer_number+1}/{config.num_hidden_layers} · {len(expert_ids)}/{config.num_experts} experts"
                 step("weights", detail)
                 # Keep one bounded window of selected weights. Iterate in the
                 # original increasing expert ID order for parity in BF16.
@@ -735,7 +735,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("action", choices=["probe", "warm", "generate"])
     cli.add_argument("--row", type=int, default=2)
-    cli.add_argument("--prompt", default="Quanto é dois mais dois?")
+    cli.add_argument("--prompt", default="What is two plus two?")
     cli.add_argument("--max-new-tokens", type=int, default=1)
     cli.add_argument("--base-url", default=BASE_URL, help="Static HTTP directory for the same checkpoint")
     cli.add_argument("--moe", action="store_true", help="Use the official Gemma 4 26B A4B sharded checkpoint")
@@ -814,10 +814,10 @@ def main():
         device = torch.device(args.device)
         if device.type == "cuda":
             if not torch.cuda.is_available() or device.index is not None and device.index >= torch.cuda.device_count():
-                raise ValueError(f"{device} indisponível; use CPU ou instale o PyTorch com seu backend de GPU")
+                raise ValueError(f"{device} is unavailable; use the CPU or install PyTorch with your GPU backend")
             with torch.cuda.device(device):
                 if not torch.cuda.is_bf16_supported():
-                    raise ValueError(f"{device} não oferece suporte ao BF16 exigido pelo experimento")
+                    raise ValueError(f"{device} does not support the BF16 precision required for this experiment")
                 torch.cuda.reset_peak_memory_stats(device)
         if args.threads:
             torch.set_num_threads(args.threads)
@@ -919,7 +919,7 @@ def main():
             generation_started = time.perf_counter()
             event("prefill")
             if args.progress:
-                print("Gerando com leitura de pesos sob demanda…", file=sys.stderr, flush=True)
+                print("Generating with on-demand weight reads…", file=sys.stderr, flush=True)
             out = model.generate(input_ids=ids, attention_mask=torch.ones_like(ids),
                                  max_new_tokens=args.max_new_tokens, do_sample=False, streamer=timing,
                                  eos_token_id=cfg.eos_token_id, pad_token_id=tokenizer.pad_token_id)

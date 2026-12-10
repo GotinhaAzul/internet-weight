@@ -57,18 +57,18 @@ def fetch(fd, url, size, digest, report):
             with urlopen(req, timeout=40) as response:
                 final_scheme = urlsplit(response.geturl()).scheme
                 if final_scheme not in ("http", "https") or (url.startswith("https://") and final_scheme != "https"):
-                    raise ValueError("redirecionamento inseguro para os pesos")
+                    raise ValueError("unsafe redirect for model weights")
                 if response.headers.get("Content-Encoding", "identity") != "identity":
-                    raise ValueError("o GGUF não deve chegar comprimido")
+                    raise ValueError("the GGUF must not be compressed in transit")
                 if received:
                     expected = f"bytes {received}-{size - 1}/{size}"
                     if response.status != 206 or response.headers.get("Content-Range") != expected:
-                        raise ValueError("origem não retomou no intervalo correto")
+                        raise ValueError("the origin did not resume at the requested range")
                 elif response.status != 200:
-                    raise ValueError(f"resposta HTTP inesperada: {response.status}")
+                    raise ValueError(f"unexpected HTTP response: {response.status}")
                 length = response.headers.get("Content-Length")
                 if length is not None and int(length) != size - received:
-                    raise ValueError("tamanho HTTP diferente do publicado")
+                    raise ValueError("the HTTP size differs from the published size")
                 while received < size:
                     data = response.read1(min(MIB, size - received))
                     if not data:
@@ -77,13 +77,13 @@ def fetch(fd, url, size, digest, report):
                     while view:
                         n = os.write(fd, view)
                         if not n:
-                            raise ValueError("não foi possível gravar os pesos na RAM")
+                            raise ValueError("could not write weights to RAM")
                         view = view[n:]
                     sha.update(data)
                     received += len(data)
                     report(received, request_count)
                 if response.read1(1):
-                    raise ValueError("origem enviou mais bytes que o previsto")
+                    raise ValueError("the origin sent more bytes than expected")
             break
         except HTTPError as exc:
             exc.close()
@@ -94,7 +94,7 @@ def fetch(fd, url, size, digest, report):
                 raise
         time.sleep(1 << attempt)
     if received != size or sha.hexdigest() != digest:
-        raise ValueError("SHA-256 dos pesos não confere; inferência abortada")
+        raise ValueError("weight SHA-256 mismatch; inference aborted")
     return request_count
 
 
@@ -118,14 +118,14 @@ def fetch_ranges(fd, url, size, digest, report, workers, page_bytes=64*MIB):
                 with urlopen(Request(endpoint, headers=headers), timeout=35) as response:
                     final = urlsplit(response.geturl()).scheme
                     if final not in ("http","https") or (url.startswith("https://") and final!="https"):
-                        raise ValueError("redirecionamento inseguro para os pesos")
+                        raise ValueError("unsafe redirect for model weights")
                     if response.status != 206 or response.headers.get("Content-Range") != f"bytes {start}-{end}/{size}":
-                        raise ValueError("origem respondeu com intervalo incorreto")
+                        raise ValueError("the origin returned the wrong range")
                     if response.headers.get("Content-Encoding", "identity") != "identity":
-                        raise ValueError("o GGUF não deve chegar comprimido")
+                        raise ValueError("the GGUF must not be compressed in transit")
                     length = response.headers.get("Content-Length")
                     if length is not None and int(length) != end-start+1:
-                        raise ValueError("tamanho de intervalo incorreto")
+                        raise ValueError("incorrect range length")
                     pos = start
                     while pos <= end:
                         data = response.read1(min(MIB, end-pos+1))
@@ -135,11 +135,11 @@ def fetch_ranges(fd, url, size, digest, report, workers, page_bytes=64*MIB):
                         while view:
                             n = os.pwrite(fd,view,pos)
                             if not n:
-                                raise ValueError("não foi possível gravar os pesos na RAM")
+                                raise ValueError("could not write weights to RAM")
                             pos += n
                             view = view[n:]
                     if response.read1(1):
-                        raise ValueError("origem enviou bytes além do intervalo")
+                        raise ValueError("the origin sent bytes beyond the requested range")
                 with gate:
                     transferred += end-start+1
                     report(transferred,count)
@@ -159,10 +159,10 @@ def fetch_ranges(fd, url, size, digest, report, workers, page_bytes=64*MIB):
     for offset in range(0,size,4*MIB):
         block=os.pread(fd,min(4*MIB,size-offset),offset)
         if not block:
-            raise ValueError("memfd truncado durante a verificação")
+            raise ValueError("memfd was truncated during verification")
         sha.update(block)
     if transferred!=size or sha.hexdigest()!=digest:
-        raise ValueError("SHA-256 dos pesos não confere; inferência abortada")
+        raise ValueError("weight SHA-256 mismatch; inference aborted")
     return count
 
 
@@ -181,23 +181,23 @@ def main():
     if not backend or args.size <= 0 or not re.fullmatch(r"[0-9a-f]{64}", args.sha256):
         parser.error("informe tamanho, SHA-256 e comando do llama.cpp")
     if not hasattr(os, "memfd_create") or not Path("/proc/self/fd").is_dir():
-        parser.error("Web → RAM requer Linux com memfd e /proc")
+        parser.error("Web → RAM requires Linux with memfd and /proc")
     if urlsplit(args.url).scheme not in ("https", "http"):
-        parser.error("origem deve usar HTTP(S)")
+        parser.error("the origin must use HTTP(S)")
     import fcntl
 
     try:
         if args.require_no_swap and len(Path("/proc/swaps").read_text().splitlines()) != 1:
-            raise ValueError("swap está ativo; não posso garantir pesos somente em RAM")
+            raise ValueError("swap is active; cannot guarantee RAM-only weights")
         available = available_memory()
         if available is not None and available < args.size + 512 * MIB:
-            raise ValueError(f"RAM livre insuficiente: {available / MIB:.0f} MiB disponíveis; "
-                             f"reserve ao menos {args.size / MIB + 512:.0f} MiB")
+            raise ValueError(f"not enough free RAM: {available / MIB:.0f} MiB available; "
+                             f"allow at least {args.size / MIB + 512:.0f} MiB")
         fd = os.memfd_create("internet-weight-gguf", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
         try:
             started = time.monotonic()
             last = started - 1
-            print(f"Carregando {args.size / MIB:.0f} MiB pela web para RAM, sem arquivo no SSD.",
+            print(f"Loading {args.size / MIB:.0f} MiB from the web into RAM without writing a weight file.",
                   file=sys.stderr, flush=True)
             def report(done, requests):
                 nonlocal last

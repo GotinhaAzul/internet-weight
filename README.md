@@ -1,41 +1,36 @@
 # internet-weight
 
-**Os pesos vêm da web. Os tokens são gerados no próprio computador.**
+**Stream the weights from the web. Generate the tokens on your own machine.**
 
-Este projeto testa uma ideia: dá para gerar texto com um modelo maior que o
-espaço que ele ocupa na RAM durante a execução? No nosso teste, o
-**Qwen4-35B-A3B** gerou quatro tokens na CPU sem carregar o modelo inteiro
-na RAM e sem salvar um arquivo de pesos.
+Can a model generate text without fitting entirely in RAM? In this experiment,
+**Qwen4-35B-A3B** generated four tokens on a CPU without loading the whole
+model into RAM or writing a weight file to disk.
 
-> **É uma prova de conceito, não um substituto para o streaming via SSD.**
-> Se você pode guardar o modelo localmente, prefira o SSD: ele funciona
-> offline e não depende da latência, da conexão ou dos limites de requisição
-> de um servidor remoto. Este experimento explora o que acontece quando
-> os pesos ficam hospedados na web.
+> **This is a proof of concept, not a replacement for SSD streaming.**
+> If you can store the model locally, prefer an SSD: it works offline and
+> avoids network latency, connection failures, and server rate limits.
 
-## Como funciona
+## How it works
 
-1. O programa traz para a RAM os pesos compartilhados e outros blocos que
-   precisam ficar disponíveis durante toda a execução.
-2. A cada camada paginada, o Qwen escolhe quais partes especializadas do
-   modelo (os *experts*) vai usar. Se um expert não está no cache da RAM,
-   o programa pede à hospedagem apenas o intervalo de bytes necessário
-   (`HTTP Range`).
-3. A CPU usa esses pesos para calcular os próximos tokens. A hospedagem
-   entrega bytes do modelo; ela não recebe o prompt nem calcula a resposta.
+1. Keep the shared weights and other always-needed blocks in RAM.
+2. At each paged layer, Qwen picks which specialized parts of the model
+   (the *experts*) to use. For a cache miss, the runtime requests the needed
+   byte ranges over HTTP and keeps the fetched weights in a bounded RAM cache.
+3. The CPU uses those weights to generate tokens locally. The host serves
+   model bytes, not model responses. It can still see which ranges were requested.
 
-## O que o teste mostrou
+## What we measured
 
-| Qwen4-35B-A3B IQ2_S, CPU em uma VM Linux | Resultado |
+| Qwen4-35B-A3B IQ2_S, CPU on a Linux VM | Result |
 | --- | --- |
-| Pico estimado de memória | **5,33 GiB** (5,72 GB) |
-| Da tecla **R** ao primeiro token | **2 min 54 s** |
-| Do primeiro token em diante | **18,5 s por token**, em média |
-| Prompt → 4 tokens | `The capital of France is` → ` Paris. The capital` |
-| Arquivo GGUF de pesos no disco / swap | Nenhum |
+| Estimated peak memory | **5.33 GiB** (5.72 GB) |
+| From pressing **R** to first token | **2 min 54 s** |
+| After the first token | **18.5 s per token**, on average |
+| Prompt → four generated tokens | `The capital of France is` → ` Paris. The capital` |
+| Weight file on disk or swap | Neither |
 
-Foi um teste curto, com contexto de 256 tokens. **Não é velocidade de chat
-nem validação em uma máquina física com 6 GB de RAM.**
+This was a short run with a 256-token context. It was **not fast enough for chat**
+and was **not tested on a physical machine with 6 GB of RAM**.
 
-[Reproduzir o Qwen no terminal e conferir os dados](experiments/qwen4-web/README.md) ·
-[Outros modos e experimentos com Gemma](GUIDE.md)
+[Reproduce the Qwen demo and see the run data](experiments/qwen4-web/README.md) ·
+[Other backends and Gemma experiments](GUIDE.md)

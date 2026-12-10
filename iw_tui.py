@@ -14,15 +14,15 @@ from iw import command
 from iw_dashboard import Dashboard, PHASES, MIB, bar, duration, spark, units
 
 LABEL = {
-    "model": "Modelo", "source": "Fonte dos pesos", "compute": "Cálculo",
-    "path": "Arquivo / pasta", "origin": "Origem HTTP (opcional)", "prompt": "Prompt",
-    "tokens": "Tokens", "threads": "Threads (auto se vazio)", "ram_mib": "Cache RAM (MiB)",
-    "attention": "Atenção", "llama": "Binário llama-completion", "table": "Tabela PLE local",
-    "context": "Contexto", "backbone": "GGUF principal", "gpu_layers": "Camadas GPU", "cpu_moe": "Camadas MoE na CPU",
-    "expert_cache": "Cache MoE GPU (MiB)",
+    "model": "Model", "source": "Weight source", "compute": "Compute",
+    "path": "File / folder", "origin": "HTTP origin (opt.)", "prompt": "Prompt",
+    "tokens": "Tokens", "threads": "Threads (auto)", "ram_mib": "RAM cache (MiB)",
+    "attention": "Attention", "llama": "llama-completion", "table": "Local PLE table",
+    "context": "Context", "backbone": "Main GGUF", "gpu_layers": "GPU layers", "cpu_moe": "CPU MoE layers",
+    "expert_cache": "GPU MoE cache (MiB)",
 }
-DISPLAY = {"gemma": "Gemma 4 E4B BF16", "gemma-q4": "Gemma 4 E4B Q4", "qwen": "Qwen4 / GGUF", "web": "Web", "disk": "Disco",
-           "hybrid": "Disco + Web", "mmap": "Disco (mmap)", "ram": "RAM", "cpu": "CPU", "gpu": "GPU"}
+DISPLAY = {"gemma": "Gemma 4 E4B BF16", "gemma-q4": "Gemma 4 E4B Q4", "qwen": "Qwen4 / GGUF", "web": "Web", "disk": "Disk",
+           "hybrid": "Disk + Web", "mmap": "Disk (mmap)", "ram": "RAM", "cpu": "CPU", "gpu": "GPU"}
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\a]*(?:\a|\x1b\\)")
 
 
@@ -191,11 +191,11 @@ def display_frame(dash, now, width, height):
     phase = PHASES["ple_wait"] if dash.ple_at is not None else PHASES[dash.phase]
     detail = dash.detail if dash.ple_at is None else ""
     if not detail and dash.ple_at is None and dash.phase in ("decode", "prefill") and m.get("batch_tokens"):
-        detail = f"lote de {m['batch_tokens']} · contexto {m.get('context_tokens', 0)}"
+        detail = f"batch of {m['batch_tokens']} · context {m.get('context_tokens', 0)}"
     since = dash.ple_at if dash.ple_at is not None else dash.phase_start
     elapsed = max(0, (dash.ended if dash.ended is not None else now) - dash.started)
-    rows = [("label", f"AGORA  {phase}" + (f" · {detail}" if detail else "")),
-            ("dim", f"Fase {duration(max(0, min(now, dash.ended or now) - since))}  │  Total {duration(elapsed)}")]
+    rows = [("label", f"NOW  {phase}" + (f" · {detail}" if detail else "")),
+            ("dim", f"Phase {duration(max(0, min(now, dash.ended or now) - since))}  │  Total {duration(elapsed)}")]
     target = m.get("download_total_bytes")
     downloaded = dash.latest_web or 0
     limit = dash.token_limit
@@ -215,31 +215,31 @@ def display_frame(dash, now, width, height):
                  ("label", f"GGUF {units(downloaded)} / {units(target)}")]
     elif limit:
         rows += [("tokens", f"{bar(count, limit, bar_width)}  {count}/{limit} tokens  ·  {speed}"),
-                 ("label", f"Primeiro token: {first}" +
-                    (f"  │  ETA até o limite ~{duration(token_eta)}" if token_eta is not None else ""))]
+                 ("label", f"First token: {first}" +
+                    (f"  │  ETA to limit ~{duration(token_eta)}" if token_eta is not None else ""))]
     else:
-        rows.append(("label", f"Primeiro token: {first}"))
+        rows.append(("label", f"First token: {first}"))
     web_bytes = units(dash.latest_web)
     net_title = f"Web: {web_bytes}  │  {net_speed}"
     if m.get("web_inflight"):
-        net_title += f"  │  {m['web_inflight']} ativas"
+        net_title += f"  │  {m['web_inflight']} active"
     rows.append(("net", net_title))
     if height >= 9:
         n = min(26, max(5, (width - 24) // 2))
-        rows.append(("net", f"REDE  {spark(dash.net_trace, n)}    │    GERAÇÃO  {spark(dash.token_trace, n)}"))
+        rows.append(("net", f"NETWORK  {spark(dash.net_trace, n)}    │    GENERATION  {spark(dash.token_trace, n)}"))
     vram = (f"{units(m.get('gpu_used_bytes'))} global" if "gpu_total_bytes" in m
             else units(m.get("peak_vram_bytes")) if m.get("peak_vram_bytes") else "—")
     cpu = f"{m['cpu_pct']:.0f}%" if "cpu_pct" in m else "—"
-    rows.append(("dim", f"CPU {cpu}  │  RAM do processo: {units(m.get('rss_bytes', m.get('peak_rss_bytes')))}  │  VRAM {vram}"))
+    rows.append(("dim", f"CPU {cpu}  │  Process RAM: {units(m.get('rss_bytes', m.get('peak_rss_bytes')))}  │  VRAM {vram}"))
     if height >= 11:
-        rows.append(("dim", f"Pedidos {m.get('range_requests', '—')}  │  Cache {m.get('ram_hits', '—')} hits"
-                     f"  │  Disco físico {units(m.get('physical_reads'))}"))
+        rows.append(("dim", f"Requests {m.get('range_requests', '—')}  │  Cache {m.get('ram_hits', '—')} hits"
+                     f"  │  Disk reads {units(m.get('physical_reads'))}"))
         if "web_batch_ms" in m:
-            rows.append(("dim", f"Último lote PLE: {m['web_batch_ms']:.1f} ms"))
+            rows.append(("dim", f"Last PLE batch: {m['web_batch_ms']:.1f} ms"))
     if m.get("cached_bytes") is not None:
-        rows.append(("label", f"Cache preparado: {units(m['cached_bytes'])}"))
+        rows.append(("label", f"Cache staged: {units(m['cached_bytes'])}"))
     if dash.ended is not None:
-        rows[0] = ("label", f"ÚLTIMA FASE  {phase}" + (f" · {detail}" if detail else ""))
+        rows[0] = ("label", f"LAST PHASE  {phase}" + (f" · {detail}" if detail else ""))
     return rows
 
 
@@ -257,7 +257,7 @@ def ui(screen, cfg):
     logs = deque(maxlen=100)
     output = deque(maxlen=128)
     pending = ""
-    state = "Pronto"
+    state = "Ready"
     log_only = False
     scroll = 0
     theme = colors()
@@ -268,8 +268,8 @@ def ui(screen, cfg):
             pending = active.drain(logs, output, dashboard, pending)
             rc = active.proc.poll()
             if rc is not None and active.done == 2 and active.events.empty():
-                state = ("Cancelado" if active.cancelled else "Concluído" if rc == 0
-                         else f"Falhou (código {rc}). Veja o log.")
+                state = ("Canceled" if active.cancelled else "Completed" if rc == 0
+                         else f"Failed (exit code {rc}). See the log.")
                 dashboard.finish(time.monotonic())
                 if rc and not active.cancelled:
                     log_only = True
@@ -288,8 +288,8 @@ def ui(screen, cfg):
                     pass
 
         if h < 17 or w < 55:
-            draw(0, 0, "internet-weight: aumente o terminal (mínimo 55 × 17).")
-            draw(1, 0, "Q sai; Esc cancela a execução.")
+            draw(0, 0, "internet-weight: enlarge the terminal (at least 55 × 17).")
+            draw(1, 0, "Q quits; Esc cancels the run.")
         else:
             wide = w >= 98
             panel_only = focus if focus is not None else (not wide and dashboard is not None)
@@ -300,7 +300,7 @@ def ui(screen, cfg):
                  attr=theme["title"])
             draw(1, 1, "─" * (w-3), attr=theme["dim"])
             if not panel_only:
-                draw(2, 1, "CONFIGURAÇÃO", attr=theme["label"])
+                draw(2, 1, "SETTINGS", attr=theme["label"])
                 keys = fields(cfg)
                 at = min(at, len(keys) - 1)
                 start = max(0, at - menu_height + 1)
@@ -309,7 +309,7 @@ def ui(screen, cfg):
                         draw(yy, split, "│", attr=theme["dim"])
                 for yy, name in enumerate(keys[start:start + menu_height], 3):
                     value = getattr(cfg, name)
-                    value = DISPLAY.get(value, value) or "(padrão)"
+                    value = DISPLAY.get(value, value) or "(default)"
                     if name == "source" and cfg.model == "gemma-q4" and cfg.source == "web":
                         value = "Web → RAM"
                     attr = curses.A_REVERSE if name == keys[at] else 0
@@ -326,7 +326,7 @@ def ui(screen, cfg):
                     y += 1
             avail = h - 2 - y
             if avail > 1:
-                label = "LOG" if log_only else "SAÍDA"
+                label = "LOG" if log_only else "OUTPUT"
                 draw(y, x, f"{label}  " + "─" * max(0, width-len(label)-2), width, theme["label"])
                 body = safe("".join(output)) if not log_only else ""
                 if log_only or not body:
@@ -337,13 +337,13 @@ def ui(screen, cfg):
                 end = len(rendered) - scroll
                 for i, row in enumerate(rendered[max(0, end - avail + 1):end], y + 1):
                     draw(i, x, row, width)
-            status = f"Executando • {duration(time.monotonic() - active.started)}" if active else state
-            draw(h - 2, 1, status, attr=theme["tokens"] if status == "Concluído" else theme["label"])
-            draw(h - 1, 1, "R rodar · D painel · L log · ↑↓ mover · Enter editar · Esc cancelar · Q sair · W cache")
+            status = f"Running • {duration(time.monotonic() - active.started)}" if active else state
+            draw(h - 2, 1, status, attr=theme["tokens"] if status == "Completed" else theme["label"])
+            draw(h - 1, 1, "R run · D dashboard · L log · ↑↓ move · Enter edit · Esc cancel · Q quit · W cache")
             if edit:
                 name, content = edit
                 draw(h - 2, 1, f"{LABEL[name]}: {content[-(w-28):]}_", attr=curses.A_REVERSE)
-                draw(h - 1, 1, "Digite ou cole. Enter confirma; Esc volta.")
+                draw(h - 1, 1, "Type or paste. Enter confirms; Esc goes back.")
         screen.refresh()
         try:
             key = screen.get_wch()
@@ -418,15 +418,15 @@ def ui(screen, cfg):
                 dashboard = Dashboard(token_limit=int(cfg.tokens) if action == "generate" else 0,
                                       now=active.started)
             except (ValueError, OSError, subprocess.SubprocessError) as exc:
-                state = "Não foi possível iniciar."
+                state = "Could not start."
                 logs.append(str(exc))
                 log_only = True
 
 
 def tui(cfg):
     if not (os.isatty(0) and os.isatty(1)):
-        raise ValueError("A TUI precisa de um terminal interativo. Use 'iw.py run' em scripts.")
+        raise ValueError("The TUI needs an interactive terminal. Use 'iw.py run' in scripts.")
     try:
         curses.wrapper(ui, cfg)
     except curses.error as exc:
-        raise ValueError(f"Não consegui abrir o terminal: {exc}") from exc
+        raise ValueError(f"Could not open the terminal: {exc}") from exc

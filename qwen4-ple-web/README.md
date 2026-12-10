@@ -1,16 +1,19 @@
-# Qwen4: tabela de n-grams via HTTP, inferência local
+# Qwen4: remote n-gram table, local inference
 
-Este patch separado para o llama.cpp mantém o GGUF principal no computador e lê
-só trechos da tabela BF16. Não grava pesos remotos em disco, não precisa de
-servidor próprio, não substitui o runtime do Gemma e não altera o método de hash do
-Qwen4. O caminho em disco continua igual quando se passa um arquivo a `--ple`.
+This separate llama.cpp patch keeps the main GGUF local and retrieves
+only ranges of the BF16 n-gram table. It does not write remote weights
+to disk, require a custom server, change Qwen4 hashing, or replace the
+Gemma runtime. Passing a local file to `--ple` still works as before.
+For remote **expert weights**, see the [separate IQ2_S demo](../experiments/qwen4-web/README.md).
 
-## Compilar e rodar
+## Build and run
 
-Requer compilador C++17, Git, CMake e headers do libcurl ≥ 7.85. Aponte `iw` para o clone do internet-weight. O script da raiz `bash build_llama.sh` automatiza a compilação.
+Requires Git, CMake, a C++17 compiler, and libcurl development headers
+7.85 or later. Set `iw` to your checkout of internet-weight;
+`bash build_llama.sh` automates the build from the repository root.
 
 ```sh
-iw=/caminho/do/internet-weight
+iw=/path/to/internet-weight
 git clone https://github.com/ggml-org/llama.cpp.git llama-ple-web
 cd llama-ple-web
 git checkout --detach 758aae5ae0839f5fffb3aafc3bfa3c1da98269b0
@@ -19,51 +22,39 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLAMA_PLE_WEB=ON
 cmake --build build --target llama-completion -j "$(nproc)"
 
 table=https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/e16ce2d2a5dd6d30fbb0b65b53b98043a484ffce/ngram/Qwen4-35B-A3B-ngram-BF16.gguf
-model=/caminho/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
+model=/path/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
 build/bin/llama-completion -m "$model" --ple "$table" --no-warmup \
-  -no-cnv -c 2048 -p 'Explique em uma frase o que é memória virtual.' -n 20
+  -no-cnv -c 2048 -p 'Explain virtual memory in one sentence.' -n 20
 ```
 
-Se o segundo shard local for apenas a PLE, pode deixá-lo onde está: nesse
-modo o runtime o ignora. Também pode testar sem ele. Preserve o nome numerado
-do primeiro shard. Não use `-hf` para o modelo principal neste teste, pois
-esse fluxo pode baixar os shards no cache do runtime. Para GPU, compile com
-o backend da sua máquina e mantenha suas opções de offload do GGUF local.
-O teste aqui foi em CPU.
+If the local second shard contains only the PLE, this configuration
+ignores it. Keep the numbered name of the first shard, and avoid
+`-hf` in this test because it can fetch the shards into a persistent cache.
+The tests used CPU. For GPU, build the matching backend and select your
+usual offload flags. For full-model A/B, verify that the local table is
+also BF16: some IQ4_XS releases include IQ4_NL instead. Match prompt,
+seed, context and offload; test deterministic generation first with
+`--temp 0`, from fresh processes.
 
-Para o A/B no modelo completo, primeiro confira que o shard local da PLE é
-**o mesmo BF16**. O segundo shard padrão de algumas builds IQ4_XS é IQ4_NL;
-usá-lo como referência confundiria efeito da precisão com efeito da rede.
-Use o mesmo prompt, seed, contexto e offload. Compare primeiro a geração com
-`--temp 0`; depois, tempo do prompt e tokens/s. Faça uma rodada fria por
-processo, sem reaproveitar cache de RAM entre os dois comandos.
+## Verified
 
-## O que foi verificado
+- Unpatched llama.cpp failed to open the reduced Qwen4 model without a
+  local PLE, before making network requests.
+- The patched graph matched **640 logits bit for bit** over 11 prompt
+  tokens in two microbatches and four decode steps. CLI output matched.
+- As controls, zeroing served rows changed the logits. Incorrect
+  `Content-Range` and HTTP 200 instead of 206 failed before logits were emitted.
+- On the real 40.96 GB table from ISTA-DASLab, 16 sparse rows matched curl
+  byte for byte (4,096 useful bytes). A cold header and row test took
+  9.72 s, including a RAM-cache repeat. This does not measure full-model chat.
 
-- **Vermelho:** o llama.cpp original falhou ao abrir o Qwen4 reduzido sem
-  a PLE local, sem fazer leituras de rede.
-- **Verde:** o mesmo grafo, com 11 tokens de prompt em dois microbatches e
-  quatro passos de decode, teve **640 logits bit a bit iguais** aos com PLE
-  local, e `llama-completion` gerou a mesma saída determinística.
-- **Controle:** zerar as linhas no servidor alterou os logits. Um
-  `Content-Range` incorreto ou uma resposta `200` em vez de `206` fez o
-  decode falhar sem emitir logits. A PLE local foi removida para o teste web.
-- **Tabela real:** 16 linhas esparsas da tabela de 40,96 GB do ISTA-DASLab
-  bateram byte a byte com leituras independentes via curl (4.096 bytes úteis).
-  Nesta VM, uma amostra fria com o cabeçalho, 16 linhas e repetição em RAM
-  levou 9,72 s. Não é uma medição de geração do Qwen4 completo, e sim um
-  sinal de que acesso direto ao CDN ainda precisa de otimização.
-- **Ainda não medido:** geração e desempenho do Qwen4-35B-A3B completo no PC.
+## Reproduce the integration check
 
-## Reproduzir o teste
-
-No Linux, antes de aplicar o patch, compile uma baseline separada
-(`cmake -S . -B baseline -DLLAMA_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release;
-cmake --build baseline --target test-llama-archs -j 4`).
-Use NumPy no Python, as bibliotecas compartilhadas padrão do llama.cpp,
-e o mesmo CMake para compilar a versão com o patch como acima. A fixture
-de pesos sintéticos já pertence ao upstream; o teste apenas separa sua PLE
-e a converte para BF16.
+First build a vanilla baseline with tests:
+`cmake -S . -B baseline -DLLAMA_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release`
+and `cmake --build baseline --target test-llama-archs -j 4`.
+Install NumPy and use the same toolchain for the patched build. The fixture
+is upstream's synthetic model, with its PLE separated and converted to BF16.
 
 ```sh
 src="$iw/qwen4-ple-web"
@@ -80,36 +71,28 @@ PYTHONPATH=gguf-py python "$src/test_integration.py" fixtures/qwen4exp-moe.gguf 
 python "$src/check_hf.py" ./decode-web
 ```
 
-## Limites
+## Limits
 
-A tabela precisa ser um GGUF BF16 separado, de origem confiável e, idealmente,
-URL com revisão fixa. O leitor deduplica linhas, junta vizinhas, busca os
-intervalos em paralelo e mantém até 16 MiB de **dados das linhas** em RAM por
-modelo (metadados e buffers de trabalho são extras). Ele valida o tamanho e
-`Content-Range`, além do ETag se fornecido, mas não tem manifesto criptográfico
-independente por faixa. O servidor pode observar os offsets das linhas
-derivados do texto; não é equivalente a rodar sem rede.
-A busca direta não libera a próxima etapa do grafo até as linhas chegarem.
-Vizinhas viram uma faixa só; diretamente numa CDN, linhas distantes ainda
-podem exigir vários pedidos HTTP. O relay abaixo é opcional e faz um
-pedido por lote de até 32 faixas.
+Use a separate BF16 GGUF from a trusted, preferably revision-pinned source.
+The reader deduplicates rows, groups adjacent ranges, and limits row-data
+cache to 16 MiB per model; metadata and work buffers are additional.
+It checks exact sizes, `Content-Range`, and ETag when present, but has no
+independent manifest of range hashes. The host can see text-derived
+offsets. Distant rows can still require multiple HTTP requests and the
+graph waits for the rows to arrive.
 
-## Relay opcional
+## Optional relay
 
-Se você já hospeda a tabela em outro computador, inicie lá:
+If you already host the table on another computer, start the optional
+single-file relay there:
 
 ```sh
-python3 qwen4-ple-web/relay.py /caminho/tabela-bf16.gguf
+python3 qwen4-ple-web/relay.py /path/bf16-table.gguf
 ```
 
-Para testar na mesma máquina use `--origin http://127.0.0.1:8765/table`.
-Para acesso remoto, use um proxy HTTPS privado apontando para o relay e
-passe a URL dele em `--origin` na TUI ou `--ple` no binário. Não exponha
-o servidor Python diretamente à internet. Ele serve um único arquivo e
-não executa o modelo; os pesos principais e toda a inferência seguem no
-cliente. A CDN pública do Hugging Face continua como padrão, sem relay.
-
-O teste de integração comparou o mesmo grafo com o protocolo de lote e
-obteve **7 pedidos HTTP para 47 intervalos distintos**, com os mesmos
-640 logits. Essa redução mede pedidos, não uma garantia de latência no
-seu provedor.
+Use `--origin http://127.0.0.1:8765/table` for a local check. For remote
+access, use a private HTTPS proxy and pass its URL with `--origin` in the
+TUI or `--ple` in llama.cpp. Do not expose the Python server directly.
+Hugging Face remains the default. The relay batches up to 32 ranges.
+The integration fixture made **7 requests for 47 distinct ranges** and
+matched the same 640 logits. That does not guarantee lower latency.

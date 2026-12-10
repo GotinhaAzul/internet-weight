@@ -4,14 +4,14 @@ import math
 
 MIB = 1024**2
 PHASES = {
-    "start": "Iniciando backend", "load": "Carregando modelo",
-    "metadata": "Lendo configuração e tokenizer", "tokenize": "Tokenizando prompt",
-    "build": "Montando grafo", "prefill": "Processando prompt",
-    "embeddings": "Buscando embeddings", "weights": "Preparando pesos",
-    "layer": "Executando camada", "aux": "Executando projeção auxiliar",
-    "head": "Calculando logits", "logits_wait": "Buscando pesos para logits", "decode": "Gerando tokens",
-    "download": "Baixando GGUF para RAM", "download_ready": "GGUF verificado na RAM",
-    "warm": "Preparando cache", "ple_wait": "Buscando linhas PLE",
+    "start": "Starting backend", "load": "Loading model",
+    "metadata": "Reading configuration and tokenizer", "tokenize": "Tokenizing prompt",
+    "build": "Building graph", "prefill": "Processing prompt",
+    "embeddings": "Fetching embeddings", "weights": "Preparing weights",
+    "layer": "Running layer", "aux": "Running auxiliary projection",
+    "head": "Computing logits", "logits_wait": "Fetching weights for logits", "decode": "Generating tokens",
+    "download": "Downloading GGUF to RAM", "download_ready": "Verified GGUF in RAM",
+    "warm": "Preparing cache", "ple_wait": "Fetching PLE rows",
 }
 
 

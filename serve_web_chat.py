@@ -28,7 +28,7 @@ def main():
             candidates.append(Path(binary))
         backend=next((c for c in candidates if c.is_file()),candidates[0])
     if not backend.is_file() or not os.access(backend,os.X_OK):
-        p.error("llama-server não encontrado; instale uma versão com suporte ao Gemma 4 ou use --backend")
+        p.error("llama-server not found; install a build with Gemma 4 support or use --backend")
     # -ngl 0 makes memory measurements comparable, -np 1 bounds the KV
     # cache, and no mmap override means the sealed memfd is mapped in place.
     cmd=[sys.executable,str(ROOT/"web_gguf.py"),"--url",E2B_Q4_URL,

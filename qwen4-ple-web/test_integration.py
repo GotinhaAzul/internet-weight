@@ -245,14 +245,14 @@ def terminal_test(cmd):
         assert marker in seen, seen[-4000:]
 
     try:
-        wait_for(b"CONFIGURA")
+        wait_for(b"SETTINGS")
         os.write(master, b"r")
-        wait_for(b"Executando")
-        wait_for(b"Buscando linhas PLE")
+        wait_for(b"Running")
+        wait_for(b"Fetching PLE rows")
         wait_for(b"Web:")
-        assert "Concluído".encode() not in seen, "metrics were not visible before exit"
-        wait_for("Concluído".encode())
-        assert b"Web:" in seen and b"RAM do processo" in seen
+        assert "Completed".encode() not in seen, "metrics were not visible before exit"
+        wait_for("Completed".encode())
+        assert b"Web:" in seen and b"Process RAM" in seen
         os.write(master, b"q")
         assert proc.wait(timeout=5) == 0
         print("TUI: PTY showed an actual PLE HTTP wait, then completion.")

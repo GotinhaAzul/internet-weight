@@ -33,7 +33,7 @@ class Config:
     compute: str = "cpu"
     path: str = ""
     origin: str = ""
-    prompt: str = "Quanto é dois mais dois?"
+    prompt: str = "What is two plus two?"
     tokens: str = "16"
     threads: str = ""
     ram_mib: str = "0"
@@ -53,29 +53,29 @@ def positive(value, label, zero=False):
     try:
         n = int(value)
     except (ValueError, TypeError):
-        raise ValueError(f"{label}: use um número inteiro") from None
+        raise ValueError(f"{label}: enter an integer") from None
     if n < (0 if zero else 1):
-        raise ValueError(f"{label}: valor fora do intervalo")
+        raise ValueError(f"{label}: value out of range")
     return str(n)
 
 
 def existing(raw, label, directory=False):
     if not raw.strip():
-        raise ValueError(f"Informe {label}")
+        raise ValueError(f"Specify {label}")
     p = Path(raw).expanduser().resolve()
     if not (p.is_dir() if directory else p.is_file()):
-        raise ValueError(f"{label} não encontrado: {p}")
+        raise ValueError(f"{label} not found: {p}")
     return str(p)
 
 
 def tool(raw):
     if not raw:
-        raise ValueError("Informe o binário llama-completion")
+        raise ValueError("Set the path to llama-completion")
     bundled = ROOT / ".llama.cpp" / "build" / "bin" / "llama-completion"
     binary = (str(bundled) if raw == "llama-completion" and os.access(bundled, os.X_OK)
               else shutil.which(os.path.expanduser(raw)))
     if binary is None:
-        raise ValueError("llama-completion não encontrado. Veja qwen4-ple-web/README.md.")
+        raise ValueError("llama-completion not found. See this experiment’s README.md.")
     return str(Path(binary).absolute())
 
 
@@ -94,7 +94,7 @@ def devices(binary):
                     found.append(line)
             if probe.returncode == 0 and found:
                 return found
-    raise ValueError("Esse llama-completion não reportou uma GPU. Use CPU ou compile o backend de GPU.")
+    raise ValueError("This llama-completion build did not report a GPU. Use the CPU or build a GPU backend.")
 
 
 ENGINE_MODULES = ("torch", "transformers", "safetensors")
@@ -116,40 +116,40 @@ def engine_python():
     for executable in (sys.executable, str(ROOT / ".venv" / "bin" / "python")):
         if ready(executable):
             return executable
-    raise ValueError("O backend Gemma precisa de torch e transformers. Ative o .venv "
-                     "descrito em EXPERIMENTO.md ou instale requirements.txt no Python atual.")
+    raise ValueError("The Gemma backend requires torch and transformers. Activate the .venv "
+                     "described in the root EXPERIMENT.md, or install requirements.txt for the current Python interpreter.")
 
 
 def command(cfg, *, action="generate"):
     """Common command path for the CLI, TUI and A/B benchmarks; never uses a shell."""
     compute = cfg.compute
     if compute not in ("cpu", "gpu"):
-        raise ValueError("Cálculo inválido")
+        raise ValueError("Invalid compute backend")
     if action == "generate" and not cfg.prompt.strip():
-        raise ValueError("Escreva um prompt")
+        raise ValueError("Enter a prompt")
     tokens = positive(cfg.tokens, "Tokens")
     threads = positive(cfg.threads, "Threads") if cfg.threads.strip() else None
     origin = cfg.origin.strip()
     if origin and not re.match(r"https?://", origin):
-        raise ValueError("A origem deve começar com http:// ou https://")
+        raise ValueError("The origin must start with http:// or https://")
     if cfg.model == "qwen-sparse":
         if action!="generate" or cfg.source!="web" or cfg.compute!="cpu":
-            raise ValueError("Qwen paginado requer Web e CPU")
+            raise ValueError("Paged Qwen requires the web source and CPU backend")
         if not cfg.run_dir:
-            raise ValueError("Informe a pasta de saída com --run-dir")
+            raise ValueError("Set the output directory with --run-dir")
         hook=ROOT / "qwen_expert_pager.so"
         return [sys.executable,"-u",str(ROOT/"run_qwen_cli.py"),"--tui-feed",
-                "--backend",tool(cfg.llama),"--hook",existing(str(hook),"paginador"),
+                "--backend",tool(cfg.llama),"--hook",existing(str(hook),"pager"),
                 "--output",cfg.run_dir,"--workers",str(threads or 20),"--range-gap-kib",cfg.range_gap_kib,
                 "--tokens",str(tokens),"--prompt",cfg.prompt]
     if cfg.model == "gemma":
         if cfg.source not in ("web", "hybrid", "disk"):
-            raise ValueError("Fonte de pesos inválida para Gemma")
+            raise ValueError("Invalid weight source for Gemma")
         if cfg.attention not in ("eager", "sdpa"):
-            raise ValueError("Atenção inválida")
+            raise ValueError("Invalid attention mode")
         cmd = [engine_python(), "-u", str(ROOT / "engine.py"), action, "--progress"]
         if cfg.source == "disk":
-            checkpoint = existing(cfg.path, "a pasta do checkpoint", directory=True)
+            checkpoint = existing(cfg.path, "checkpoint directory", directory=True)
             existing(str(Path(checkpoint) / "model.safetensors"), "model.safetensors")
             cmd += ["--checkpoint", checkpoint, "--http-workers", "2",
                     "--decoder-page-mib", "192", "--head-page-rows", "16384", "--embedding-mode", "merged"]
@@ -160,18 +160,18 @@ def command(cfg, *, action="generate"):
             if cfg.source == "hybrid":
                 if action == "warm":
                     if not cfg.path.strip():
-                        raise ValueError("Informe o caminho do cache híbrido")
+                        raise ValueError("Set the hybrid cache path")
                     cache = str(Path(cfg.path).expanduser().absolute())
                 else:
-                    cache = existing(cfg.path, "a pasta do cache híbrido", directory=True)
+                    cache = existing(cfg.path, "hybrid cache directory", directory=True)
                 cmd += ["--cache-dir", cache]
         if action == "warm":
             if cfg.source != "hybrid":
-                raise ValueError("Preparar cache só está disponível no Gemma híbrido")
+                raise ValueError("Cache warmup is only available in Gemma hybrid mode")
             return cmd
         cmd += ["--prompt", cfg.prompt, "--max-new-tokens", tokens,
                 "--device", "cuda" if compute == "gpu" else "cpu",
-                "--ram-cache-mib", positive(cfg.ram_mib, "Cache RAM", zero=True),
+                "--ram-cache-mib", positive(cfg.ram_mib, "RAM cache", zero=True),
                 "--attention", cfg.attention, "--stream"]
         if threads:
             cmd += ["--threads", threads]
@@ -179,11 +179,11 @@ def command(cfg, *, action="generate"):
             cmd += WEB_GENERATE
         return cmd
     if cfg.model not in ("qwen", "gemma-q4") or action != "generate" or cfg.source not in ("web", "disk", "ram"):
-        raise ValueError("Configuração do modelo GGUF inválida")
+        raise ValueError("Invalid GGUF model configuration")
     binary = tool(cfg.llama)
     q4_web = cfg.model == "gemma-q4" and cfg.source == "web"
-    model = None if q4_web else existing(cfg.path, "o GGUF principal")
-    cmd = [binary, "-p", cfg.prompt, "-n", tokens, "-c", positive(cfg.context, "Contexto"),
+    model = None if q4_web else existing(cfg.path, "main GGUF")
+    cmd = [binary, "-p", cfg.prompt, "-n", tokens, "-c", positive(cfg.context, "Context"),
            "-no-cnv", "--no-warmup", "--no-display-prompt", "--simple-io", "--temp", "0"]
     if threads:
         cmd += ["-t", threads]
@@ -191,23 +191,23 @@ def command(cfg, *, action="generate"):
         cmd += ["--load-mode", "mmap", "--lazy-mode", "on"]
     elif cfg.source == "web":
         if cfg.backbone not in ("mmap", "ram"):
-            raise ValueError("GGUF principal: escolha mmap ou ram")
+            raise ValueError("Main GGUF: choose mmap or ram")
         cmd += ["--ple", origin or QWEN_TABLE, "--load-mode", "none" if cfg.backbone == "ram" else "mmap"]
     elif cfg.source == "ram":
         cmd += ["--load-mode", "none", "--lazy-mode", "off"]
     else:
         cmd += ["--load-mode", "mmap", "--lazy-mode", "on"]
     if cfg.model == "qwen" and cfg.source != "web" and cfg.table.strip():
-        cmd += ["--ple", existing(cfg.table, "a tabela PLE")]
+        cmd += ["--ple", existing(cfg.table, "PLE table")]
     if compute == "cpu":
         cmd += ["-ngl", "0"]
     else:
         devices(binary)
-        gpu = cfg.gpu_layers if cfg.gpu_layers in ("auto", "all") else positive(cfg.gpu_layers, "Camadas GPU")
+        gpu = cfg.gpu_layers if cfg.gpu_layers in ("auto", "all") else positive(cfg.gpu_layers, "GPU layers")
         cmd += ["-ngl", gpu]
         if cfg.model == "qwen":
-            cpu_moe = positive(cfg.cpu_moe, "Camadas MoE CPU", zero=True)
-            expert_cache = positive(cfg.expert_cache, "Cache de especialistas", zero=True)
+            cpu_moe = positive(cfg.cpu_moe, "CPU MoE layers", zero=True)
+            expert_cache = positive(cfg.expert_cache, "Expert cache", zero=True)
             if int(cpu_moe):
                 cmd += ["--n-cpu-moe", cpu_moe]
             if int(expert_cache):
@@ -225,7 +225,7 @@ def main():
     cli.add_argument("action", nargs="?", choices=("tui", "run", "warm"), default="tui")
     for key, value in vars(Config()).items():
         cli.add_argument("--" + key.replace("_", "-"), default=value)
-    cli.add_argument("--cache-mib", type=float, default=4430, help="Teto do cache persistente, só no warm")
+    cli.add_argument("--cache-mib", type=float, default=4430, help="Persistent cache limit; warmup only")
     args = cli.parse_args()
     cfg = Config(**{key: getattr(args, key) for key in vars(Config())})
     try:

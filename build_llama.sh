@@ -14,14 +14,14 @@ case "$backend" in
   hip)    flags+=(-DGGML_HIP=ON) ;;
   vulkan) flags+=(-DGGML_VULKAN=ON) ;;
   metal)  flags+=(-DGGML_METAL=ON) ;;
-  *) echo "Uso: bash build_llama.sh [cpu|cuda|hip|vulkan|metal]" >&2; exit 2 ;;
+  *) echo "Usage: bash build_llama.sh [cpu|cuda|hip|vulkan|metal]" >&2; exit 2 ;;
 esac
 if [[ ! -e "$repo" ]]; then
   git init -q "$repo"
   git -C "$repo" remote add origin https://github.com/ggml-org/llama.cpp.git
 fi
 if [[ ! -d "$repo/.git" ]]; then
-  echo "Já existe uma pasta .llama.cpp não inicializada por este script." >&2
+  echo "A .llama.cpp directory already exists and was not initialized by this script." >&2
   exit 2
 fi
 head="$(git -C "$repo" rev-parse --verify HEAD 2>/dev/null || true)"
@@ -29,7 +29,7 @@ if [[ -z "$head" ]]; then
   git -C "$repo" fetch --depth=1 origin "$pin"
   git -C "$repo" checkout -q --detach "$pin"
 elif [[ "$head" != "$pin" ]]; then
-  echo "O checkout .llama.cpp não está no commit esperado; não vou sobrescrevê-lo." >&2
+  echo "The .llama.cpp checkout is not at the expected commit; it will not be overwritten." >&2
   exit 2
 fi
 if ! git -C "$repo" apply --reverse --check "$patch" 2>/dev/null; then
@@ -41,15 +41,15 @@ if ! git -C "$repo" apply --reverse --check "$patch" 2>/dev/null; then
     git -C "$repo" apply "$telemetry"
     if ! git -C "$repo" apply --reverse --check "$patch" 2>/dev/null; then
       git -C "$repo" apply --reverse "$telemetry"
-      echo "Não reconheci a versão do patch em .llama.cpp; mantive o checkout." >&2
+      echo "Unrecognized patch version in .llama.cpp; the checkout was left unchanged." >&2
       exit 2
     fi
   else
-    echo "O patch não se aplica ao checkout .llama.cpp atual. Nenhum arquivo foi substituído." >&2
+    echo "The patch does not apply to the current .llama.cpp checkout. No files were replaced." >&2
     exit 2
   fi
 fi
 cmake -S "$repo" -B "$repo/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_PLE_WEB=ON \
   -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF "${flags[@]}"
 cmake --build "$repo/build" --target llama-completion -j "${JOBS:-4}"
-echo "Pronto. Abra com: python3 iw.py"
+echo "Ready. Start with: python3 iw.py"
