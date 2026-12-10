@@ -122,8 +122,8 @@ RAM livre para o KV cache, os buffers e o sistema.
   [EXPERIMENTO.md](EXPERIMENTO.md) e [o guia do patch](qwen4-ple-web/README.md).
 - **Não é um leitor web genérico de GGUFs.** Só o Gemma BF16 pagina os pesos
   densos durante a geração; o Qwen4 busca a PLE sob demanda e o Q4 carrega
-  o arquivo inteiro em RAM antes de inferir. O [paper](paper.md) descreve a proposta
-  mais ampla.
+  o arquivo inteiro em RAM antes de inferir.
+  Para paginação de experts, veja o [experimento do Qwen](experiments/qwen4-web/README.md).
 
 Para coletar eventos JSON junto do log sem abrir a TUI, use
 `IW_TELEMETRY=1 python3 iw.py run …`. Em uma comparação controlada, mantenha
