@@ -17,6 +17,7 @@ REV = "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"
 PREFIX = "model.language_model."
 BASE_URL = f"https://huggingface.co/{REPO}/resolve/{REV}"
 MAX_PAGE = 64 * 1024**2
+MAX_PREFETCH_BYTES = 640 * 1024**2
 
 
 class Weights:
@@ -101,7 +102,7 @@ class Weights:
         return self.read(lo, hi - lo), shape, kind
 
 
-def build_model(config, weights, pool=None, workers=1, *, prefetch=False, profile=None):
+def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefetch_depth=1, profile=None):
     import torch
     from transformers import Gemma4ForCausalLM
 
@@ -110,9 +111,8 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, profil
     if profile is None:
         profile = {}
     profile.update(decoder_wait_s=0.0, decoder_compute_s=0.0,
-                   prefetched_layers=0, prefetched_ready=0)
+                   prefetched_layers=0, prefetched_ready=0, prefetch_peak_bytes=0)
     pages = {}
-    # A single pending layer is the entire lookahead budget.
     pending = {}
 
     def decode(raw, shape, kind, offset=0):
@@ -187,10 +187,28 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, profil
             return pool.submit(fetch, *span[:2])
 
         if layer:
-            pages[group] = lambda: [submit(span) for span in ranges]
+            pages[group] = (sum(hi - lo for lo, hi, _ in ranges),
+                            lambda: [submit(span) for span in ranges])
+
+        def fill(first):
+            queued = sum(pages[key][0] for key in pending)
+            for index in range(first, first + prefetch_depth):
+                key = f"layers.{index}"
+                if key in pending:
+                    continue
+                if key not in pages:
+                    break
+                size, schedule = pages[key]
+                if queued + size > MAX_PREFETCH_BYTES:
+                    break
+                pending[key] = schedule()
+                queued += size
+            profile["prefetch_peak_bytes"] = max(profile["prefetch_peak_bytes"], queued)
 
         def load(*_):
             nonlocal began_compute
+            if prefetch and layer and prefetch_depth > 1:
+                fill(int(layer[1]))
             upcoming = pending.pop(group, None)
             if upcoming is not None:
                 profile["prefetched_layers"] += 1
@@ -216,9 +234,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, profil
                                 value = torch.nn.Parameter(value, requires_grad=False)
                             setattr(owner, name, value)
                 if prefetch and next_group in pages:
-                    if pending:
-                        raise RuntimeError("Decoder prefetch exceeded its one-layer budget")
-                    pending[next_group] = pages[next_group]()
+                    fill(int(layer[1]) + 1)
                 if layer:
                     began_compute = time.perf_counter()
             except Exception:
@@ -264,7 +280,9 @@ def main():
     cli.add_argument("--http-workers", type=int, choices=range(1, 9), default=4)
     cli.add_argument("--progress", action="store_true")
     cli.add_argument("--prefetch-next-layer", action="store_true",
-                     help="Read one upcoming decoder layer while computing the current layer")
+                     help="Read upcoming decoder weights within a bounded lookahead")
+    cli.add_argument("--prefetch-depth", type=int, choices=range(1, 5), default=1,
+                     help="Maximum number of queued decoder layers when prefetch is enabled")
     args = cli.parse_args()
     if args.max_new_tokens < 1:
         cli.error("--max-new-tokens must be positive")
@@ -315,7 +333,7 @@ def main():
         profile = {}
         with ThreadPoolExecutor(max_workers=args.http_workers) as pool, torch.inference_mode():
             model = build_model(cfg.text_config, w, pool, args.http_workers,
-                                prefetch=args.prefetch_next_layer, profile=profile)
+                                prefetch=args.prefetch_next_layer, prefetch_depth=args.prefetch_depth, profile=profile)
             generation_started = time.perf_counter()
             if args.progress:
                 print("Gerando com leitura de pesos sob demanda…", file=sys.stderr, flush=True)
@@ -335,7 +353,7 @@ def main():
         print(json.dumps(dict(token_ids=out[0, ids.shape[1]:].tolist(), ttft_s=timing.first-started,
                               end_to_end_tokens_s=count/elapsed, peak_rss_bytes=peak, peak_vram_bytes=0,
                               checkpoint_bytes=w.bytes_read, range_requests=w.requests,
-                              prefetch=args.prefetch_next_layer, header_s=header_s,
+                              prefetch=args.prefetch_next_layer, prefetch_depth=args.prefetch_depth, header_s=header_s,
                               metadata_and_import_s=metadata_and_import_s,
                               model_build_s=generation_started-started-header_s-metadata_and_import_s,
                               http_setup_worker_s=w.http_setup_s, http_body_worker_s=w.http_body_s,
