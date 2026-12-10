@@ -26,6 +26,8 @@ class Weights:
         self.lock = Lock()
         self.bytes_read = 0
         self.requests = 0
+        self.http_setup_s = 0.0
+        self.http_body_s = 0.0
         self.size = None
         length = int.from_bytes(self.read(0, 8), "little")
         if not 2 <= length <= 32_000_000:
@@ -40,6 +42,7 @@ class Weights:
         if start >= getattr(self, "base", 2**63):
             url += f"-{end}"
         req = Request(url, headers={"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"})
+        opened_at = time.perf_counter()
         for attempt in range(3):
             try:
                 response = urlopen(req, timeout=40)
@@ -59,16 +62,20 @@ class Weights:
                 if end >= size or self.size not in (None, size):
                     raise IOError("Inconsistent checkpoint size")
                 self.size = size
+            reading_at = time.perf_counter()
             try:
                 data = bytearray(response.read(length + 1))
             except (OSError, TimeoutError) as exc:
                 raise IOError(f"Cannot read checkpoint bytes {start}-{end}: {exc}") from exc
+        read_at = time.perf_counter()
         if len(data) != length:
             raise IOError(f"Incomplete checkpoint range {start}-{end}")
         with self.lock:
             old_mib = self.bytes_read // (256 * 1024**2)
             self.bytes_read += length
             self.requests += 1
+            self.http_setup_s += reading_at - opened_at
+            self.http_body_s += read_at - reading_at
             if self.progress and self.bytes_read // (256 * 1024**2) != old_mib:
                 print(f"Progresso: {self.bytes_read / 1024**2:.0f} MiB via HTTP ({self.requests} pedidos)",
                       file=sys.stderr, flush=True)
@@ -263,6 +270,7 @@ def main():
         cli.error("--max-new-tokens must be positive")
     started = time.perf_counter()
     w = Weights(args.base_url, progress=args.progress)
+    header_s = time.perf_counter() - started
     if args.action == "probe":
         import hashlib
         data, shape, dtype = w.slice("embed_tokens.weight", args.row, 1)
@@ -298,10 +306,12 @@ def main():
                 pass
 
         timing = TokenTiming()
+        metadata_and_import_s = time.perf_counter() - started - header_s
         profile = {}
         with ThreadPoolExecutor(max_workers=args.http_workers) as pool, torch.inference_mode():
             model = build_model(cfg.text_config, w, pool, args.http_workers,
                                 prefetch=args.prefetch_next_layer, profile=profile)
+            generation_started = time.perf_counter()
             if args.progress:
                 print("Gerando com leitura de pesos sob demanda…", file=sys.stderr, flush=True)
             out = model.generate(input_ids=ids, attention_mask=torch.ones_like(ids),
@@ -320,7 +330,11 @@ def main():
         print(json.dumps(dict(token_ids=out[0, ids.shape[1]:].tolist(), ttft_s=timing.first-started,
                               end_to_end_tokens_s=count/elapsed, peak_rss_bytes=peak, peak_vram_bytes=0,
                               checkpoint_bytes=w.bytes_read, range_requests=w.requests,
-                              prefetch=args.prefetch_next_layer, **profile)), file=sys.stderr)
+                              prefetch=args.prefetch_next_layer, header_s=header_s,
+                              metadata_and_import_s=metadata_and_import_s,
+                              model_build_s=generation_started-started-header_s-metadata_and_import_s,
+                              http_setup_worker_s=w.http_setup_s, http_body_worker_s=w.http_body_s,
+                              **profile)), file=sys.stderr)
         print(tokenizer.decode(out[0, ids.shape[1]:], skip_special_tokens=True))
     print(f"{w.bytes_read} checkpoint bytes in {w.requests} range reads", file=sys.stderr)
 
