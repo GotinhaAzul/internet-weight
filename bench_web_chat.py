@@ -11,6 +11,9 @@ from time import monotonic, sleep
 from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
+from serve_web_chat import MAPLE_ALIAS, MAPLE_SIZE, E2B_ALIAS
+from web_gguf import E2B_Q4_BYTES
+
 ROOT=Path(__file__).resolve().parent
 HTTP=build_opener(ProxyHandler({}))
 RSS_LIMIT=4_500_000_000
@@ -26,8 +29,8 @@ def get_json(url):
         return json.load(f)
 
 
-def stream(base,messages,limit,path):
-    body={"model":"gemma-web-chat","messages":messages,"stream":True,"stream_options":{"include_usage":True},
+def stream(base,messages,limit,path,model=E2B_ALIAS):
+    body={"model":model,"messages":messages,"stream":True,"stream_options":{"include_usage":True},
           "temperature":0,"max_tokens":limit}
     req=Request(base+"/v1/chat/completions",data=json.dumps(body).encode(),headers={"Content-Type":"application/json"})
     begin=monotonic()
@@ -68,10 +71,17 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("output",type=Path)
     p.add_argument("--backend",required=True)
-    p.add_argument("--ranges",type=int,default=4)
+    p.add_argument("--profile",choices=("gemma-e2b-q4","gemma-26b-maple"),default="gemma-e2b-q4")
+    p.add_argument("--ranges",type=int)
     p.add_argument("--threads",type=int,default=4)
     p.add_argument("--tokens",type=int,default=64,choices=range(1,513))
     a=p.parse_args()
+    maple=a.profile=="gemma-26b-maple"
+    model=MAPLE_ALIAS if maple else E2B_ALIAS
+    size=MAPLE_SIZE if maple else E2B_Q4_BYTES
+    ranges=a.ranges if a.ranges is not None else (10 if maple else 4)
+    budget=5_500_000_000 if maple else RSS_LIMIT
+    parent_rss=int(next(x.split()[1] for x in Path("/proc/self/status").read_text().splitlines() if x.startswith("VmRSS:")))*1024
     out=a.output.resolve()
     if out==ROOT or not out.is_relative_to(ROOT):
         p.error("output must be inside the project")
@@ -81,9 +91,9 @@ def main():
         port=reservation.getsockname()[1]
     base=f"http://127.0.0.1:{port}"
     cmd=[sys.executable,str(ROOT/"serve_web_chat.py"),"--backend",a.backend,"--port",str(port),
-         "--threads",str(a.threads),"--ranges",str(a.ranges)]
+         "--threads",str(a.threads),"--ranges",str(ranges),"--profile",a.profile]
     (out/"command.json").write_text(json.dumps({"server":cmd,"prompts":[PROMPT,FOLLOWUP],"max_new_tokens":a.tokens},ensure_ascii=False,indent=2)+"\n")
-    report={"peak_rss_bytes":0,"swap_bytes":0,"process_limit_bytes":RSS_LIMIT,"requests":[]}
+    report={"peak_rss_bytes":0,"swap_bytes":0,"process_limit_bytes":budget,"peak_budgeted_bytes":0,"model":model,"requests":[]}
     stop=Event()
     started=monotonic()
 
@@ -94,16 +104,20 @@ def main():
             while not stop.is_set():
                 try:
                     data={l.split(":")[0]:int(l.split()[1])*1024 for l in stat.read_text().splitlines()
-                          if l.startswith(("VmHWM:","VmRSS:","VmSwap:"))}
+                          if l.startswith(("VmHWM:","VmRSS:","VmSwap:","RssAnon:","RssFile:"))}
                 except (OSError,IndexError,ValueError):
                     break
                 t=monotonic()-started
                 report["peak_rss_bytes"]=max(report["peak_rss_bytes"],data.get("VmHWM",0))
                 report["swap_bytes"]=max(report["swap_bytes"],data.get("VmSwap",0))
-                if t-last>=1:
-                    log.write(json.dumps(dict(seconds=t,**data))+"\n")
+                # Include not-yet-mapped memfd bytes without double-counting
+                # shared resident pages. Account for all weights from t=0.
+                estimate=size+data.get("RssAnon",0)+data.get("RssFile",0)+parent_rss
+                report["peak_budgeted_bytes"]=max(report["peak_budgeted_bytes"], estimate)
+                if t-last>=.5:
+                    log.write(json.dumps(dict(seconds=t,estimated_ram_bytes=estimate,**data))+"\n")
                     last=t
-                if report["peak_rss_bytes"]>RSS_LIMIT or report["swap_bytes"]:
+                if (estimate if maple else report["peak_rss_bytes"])>budget or report["swap_bytes"]:
                     report["guard_stopped"]=True
                     child.kill()
                     break
@@ -129,13 +143,19 @@ def main():
             report["memfd_open"]=any("memfd:internet-weight-gguf" in os.readlink(p) for p in fd_root.iterdir() if p.exists())
             if not report["memfd_open"]:
                 raise ValueError("the inference process did not retain the weights memfd")
+            listing=get_json(base+"/v1/models")
+            if not any(m.get("id")==model for m in listing.get("data",[])):
+                raise ValueError("unexpected API model identifier")
+            report["model_listing"]=listing
             timeline=[{"role":"user","content":PROMPT}]
             for n in (1,2):
-                item=stream(base,timeline,a.tokens,out/f"response-{n}.jsonl")
+                request_offset=monotonic()-started
+                item=stream(base,timeline,a.tokens,out/f"response-{n}.jsonl",model)
+                item["session_start_offset_s"]=request_offset
                 report["requests"].append(item)
                 print(json.dumps(item,ensure_ascii=False),flush=True)
                 timeline += [{"role":"assistant","content":item["text"]},{"role":"user","content":FOLLOWUP}]
-            sanity=stream(base,[{"role":"user","content":"Calcule 2 + 2. Responda somente com o número, sem texto."}],8,out/"response-sanity.jsonl")
+            sanity=stream(base,[{"role":"user","content":"Calcule 2 + 2. Responda somente com o número, sem texto."}],8,out/"response-sanity.jsonl",model)
             report["sanity"]=sanity
             if sanity["text"].strip().strip(".$")!="4":
                 raise ValueError("arithmetic sanity did not match expected answer")
@@ -149,6 +169,7 @@ def main():
                 child.wait(timeout=10)
             stop.set()
             sweeper.join()
+    report["server_exit_code"]=child.returncode
     event=next((json.loads(line) for line in logpath.read_text(errors="replace").splitlines()
                 if line.startswith('{"iw_event": "download_ready"')),None)
     report["weights_staging"]=event
