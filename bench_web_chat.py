@@ -24,14 +24,20 @@ FOLLOWUP=("Agora imagine que o worker concluiu a operação externa, mas caiu an
           "Explique a diferença entre detectar uma duplicata e garantir idempotência; escreva exemplos concretos.")
 
 
+PROMPT_EN=("An HTTP API accepts jobs for a background worker. In at most 70 words, explain how it can return 202 without losing the job if the server restarts. Distinguish accepting the job from finishing it.")
+FOLLOWUP_EN=("Now the worker crashes after the payment provider charges the customer but before the job is marked done. In at most 60 words, explain how a retry avoids a second charge.")
+
+
 def get_json(url):
     with HTTP.open(url,timeout=2) as f:
         return json.load(f)
 
 
-def stream(base,messages,limit,path,model=E2B_ALIAS):
+def stream(base,messages,limit,path,model=E2B_ALIAS,official=False):
     body={"model":model,"messages":messages,"stream":True,"stream_options":{"include_usage":True},
           "temperature":0,"max_tokens":limit}
+    if official:
+        body.update(temperature=0.4,top_p=0.9,repeat_penalty=1.1,seed=42)
     req=Request(base+"/v1/chat/completions",data=json.dumps(body).encode(),headers={"Content-Type":"application/json"})
     begin=monotonic()
     first=timing=usage=None
@@ -71,16 +77,19 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("output",type=Path)
     p.add_argument("--backend",required=True)
-    p.add_argument("--profile",choices=("gemma-e2b-q4","gemma-26b-maple"),default="gemma-e2b-q4")
+    p.add_argument("--profile",choices=("gemma-e2b-q4","gemma-26b-maple","gemma-26b-full-experimental","gemma-26b-google-experimental"),default="gemma-e2b-q4")
     p.add_argument("--ranges",type=int)
     p.add_argument("--threads",type=int,default=4)
     p.add_argument("--tokens",type=int,default=64,choices=range(1,513))
     a=p.parse_args()
     maple=a.profile=="gemma-26b-maple"
-    model=MAPLE_ALIAS if maple else E2B_ALIAS
-    size=MAPLE_SIZE if maple else E2B_Q4_BYTES
+    google=a.profile=="gemma-26b-google-experimental"
+    full=a.profile=="gemma-26b-full-experimental" or google
+    prompt,followup=(PROMPT_EN,FOLLOWUP_EN) if google else (PROMPT,FOLLOWUP)
+    model="gemma-4-26b-a4b-google-derived" if google else "gemma-4-26b-a4b-full-experimental" if full else (MAPLE_ALIAS if maple else E2B_ALIAS)
+    size=5_969_246_720 if google else 5_764_968_000 if full else (MAPLE_SIZE if maple else E2B_Q4_BYTES)
     ranges=a.ranges if a.ranges is not None else (10 if maple else 4)
-    budget=5_500_000_000 if maple else RSS_LIMIT
+    budget=6_400_000_000 if google else 6_350_000_000 if full else (5_500_000_000 if maple else RSS_LIMIT)
     parent_rss=int(next(x.split()[1] for x in Path("/proc/self/status").read_text().splitlines() if x.startswith("VmRSS:")))*1024
     out=a.output.resolve()
     if out==ROOT or not out.is_relative_to(ROOT):
@@ -92,7 +101,15 @@ def main():
     base=f"http://127.0.0.1:{port}"
     cmd=[sys.executable,str(ROOT/"serve_web_chat.py"),"--backend",a.backend,"--port",str(port),
          "--threads",str(a.threads),"--ranges",str(ranges),"--profile",a.profile]
-    (out/"command.json").write_text(json.dumps({"server":cmd,"prompts":[PROMPT,FOLLOWUP],"max_new_tokens":a.tokens},ensure_ascii=False,indent=2)+"\n")
+    if full:
+        native=Path(a.backend).resolve()
+        cmd=[sys.executable,str(ROOT/("official26_web_transcode.py" if google else "full26_web_transcode.py")),"--library",
+             str(native.parent/"libggml-base.so"),"--",str(native),
+             "--host","127.0.0.1","--port",str(port),"--alias",model,
+             "-c","448","-t",str(a.threads),"-tb",str(a.threads),"-ngl","0","-np","1",
+             "-b","64","-ub","32","--fit","off","--cache-ram","0","--no-repack",
+             "--load-mode","mmap","--no-warmup","--reasoning","off"]
+    (out/"command.json").write_text(json.dumps({"server":cmd,"prompts":[prompt,followup],"max_new_tokens":a.tokens},ensure_ascii=False,indent=2)+"\n")
     report={"peak_rss_bytes":0,"swap_bytes":0,"process_limit_bytes":budget,"peak_budgeted_bytes":0,"model":model,"requests":[]}
     stop=Event()
     started=monotonic()
@@ -117,7 +134,7 @@ def main():
                 if t-last>=.5:
                     log.write(json.dumps(dict(seconds=t,estimated_ram_bytes=estimate,**data))+"\n")
                     last=t
-                if (estimate if maple else report["peak_rss_bytes"])>budget or report["swap_bytes"]:
+                if (estimate if (maple or full) else report["peak_rss_bytes"])>budget or report["swap_bytes"]:
                     report["guard_stopped"]=True
                     child.kill()
                     break
@@ -129,7 +146,7 @@ def main():
         sweeper=Thread(target=watch,args=(child,),daemon=True)
         sweeper.start()
         try:
-            while monotonic()-started<500 and child.poll() is None:
+            while monotonic()-started<(1500 if google else 1200 if full else 500) and child.poll() is None:
                 try:
                     if get_json(base+"/health").get("status")=="ok":
                         break
@@ -147,15 +164,15 @@ def main():
             if not any(m.get("id")==model for m in listing.get("data",[])):
                 raise ValueError("unexpected API model identifier")
             report["model_listing"]=listing
-            timeline=[{"role":"user","content":PROMPT}]
+            timeline=[{"role":"user","content":prompt}]
             for n in (1,2):
                 request_offset=monotonic()-started
-                item=stream(base,timeline,a.tokens,out/f"response-{n}.jsonl",model)
+                item=stream(base,timeline,a.tokens,out/f"response-{n}.jsonl",model,google)
                 item["session_start_offset_s"]=request_offset
                 report["requests"].append(item)
                 print(json.dumps(item,ensure_ascii=False),flush=True)
-                timeline += [{"role":"assistant","content":item["text"]},{"role":"user","content":FOLLOWUP}]
-            sanity=stream(base,[{"role":"user","content":"Calcule 2 + 2. Responda somente com o número, sem texto."}],8,out/"response-sanity.jsonl",model)
+                timeline += [{"role":"assistant","content":item["text"]},{"role":"user","content":followup}]
+            sanity=stream(base,[{"role":"user","content":("What is 2 + 2? Reply with just the number." if google else "Calcule 2 + 2. Responda somente com o número, sem texto.")}],8,out/"response-sanity.jsonl",model,google)
             report["sanity"]=sanity
             if sanity["text"].strip().strip(".$")!="4":
                 raise ValueError("arithmetic sanity did not match expected answer")
@@ -171,7 +188,7 @@ def main():
             sweeper.join()
     report["server_exit_code"]=child.returncode
     event=next((json.loads(line) for line in logpath.read_text(errors="replace").splitlines()
-                if line.startswith('{"iw_event": "download_ready"')),None)
+                if line.startswith('{"iw_event": "transcode_ready"' if full else '{"iw_event": "download_ready"')),None)
     report["weights_staging"]=event
     report["checkpoint_files"]=[str(p.relative_to(out)) for p in out.rglob("*.gguf")]
     if report.get("guard_stopped") or report["checkpoint_files"] or not event:
