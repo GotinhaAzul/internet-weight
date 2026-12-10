@@ -59,7 +59,7 @@ Primeira geração completa confirmada no endpoint oficial. Prompt padrão `Quan
 
 O decoder esperou 736,78 s por dados e calculou em 0,708 s. A soma por worker de tempo até a resposta foi 2974,52 s, e a soma de tempo de leitura foi 682,33 s. O cabeçalho levou 19,83 s e metadados mais importação levaram 80,71 s. Esses números mostram que o cálculo do decoder é uma parcela pequena da execução. A taxa global de aproximadamente 8,59 MiB/s ainda deixa margem ante os ensaios de intervalos maiores na mesma origem.
 
-A rodada de profundidade 4 e páginas de 128 MiB foi iniciada para comparar o mesmo token. A paridade com o checkpoint do desktop continua pendente.
+A comparação de ponta a ponta com a próxima configuração consta na seção abaixo.
 
 ## Comparação ponta a ponta
 
@@ -81,3 +81,5 @@ A leitura de uma janela de 640 MiB da tabela de saída, com oito workers, levou 
 ```sh
 python bench_decoder_network.py
 ```
+
+Com cálculo local nos mesmos seis blocos, páginas de até 192 MiB levaram 45,57 s, contra 46,23 s na rodada anterior de 128 MiB. Foram os mesmos 1.143.108.620 bytes. A espera caiu para 45,22 s, o cálculo somou 0,311 s e o pico de RSS subiu de 1.283.792.896 para 1.465.647.104 bytes. A redução de 0,66 s nessa amostra é pequena ante a variabilidade da rede. A diferença entre 26,52 s no replay de rede para 192 MiB e 45,57 s com cálculo sugere margem no agendamento de pedidos sob o limite de memória. Uma terceira geração completa foi iniciada com páginas ampliadas da projeção de saída para testar a paridade do mesmo token.
