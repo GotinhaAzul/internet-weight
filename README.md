@@ -38,8 +38,9 @@ RAM (`--backbone ram`). No llama.cpp, selecione GPU para
 usar o binário compilado com esse backend; há controle de camadas na GPU,
 especialistas MoE na CPU e tamanho do cache de especialistas em VRAM. O
 Gemma por HTTP usa PyTorch; precisa das [dependências](requirements.txt) e,
-para GPU, de um PyTorch com backend compatível com BF16. GPU não foi
-validada nesta VM. Não há fallback silencioso quando você solicita GPU e
+para GPU, de um PyTorch com backend compatível com BF16. O launcher usa
+`.venv/bin/python` automaticamente quando o Python atual não as tem.
+GPU não foi validada nesta VM. Não há fallback silencioso quando você solicita GPU e
 não existe um backend disponível.
 
 ### Exemplos reproduzíveis
