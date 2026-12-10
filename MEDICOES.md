@@ -82,4 +82,10 @@ A leitura de uma janela de 640 MiB da tabela de saída, com oito workers, levou 
 python bench_decoder_network.py
 ```
 
-Com cálculo local nos mesmos seis blocos, páginas de até 192 MiB levaram 45,57 s, contra 46,23 s na rodada anterior de 128 MiB. Foram os mesmos 1.143.108.620 bytes. A espera caiu para 45,22 s, o cálculo somou 0,311 s e o pico de RSS subiu de 1.283.792.896 para 1.465.647.104 bytes. A redução de 0,66 s nessa amostra é pequena ante a variabilidade da rede. A diferença entre 26,52 s no replay de rede para 192 MiB e 45,57 s com cálculo sugere margem no agendamento de pedidos sob o limite de memória. Uma terceira geração completa foi iniciada com páginas ampliadas da projeção de saída para testar a paridade do mesmo token.
+Com cálculo local nos mesmos seis blocos, páginas de até 192 MiB levaram 45,57 s, contra 46,23 s na rodada anterior de 128 MiB. Foram os mesmos 1.143.108.620 bytes. A espera caiu para 45,22 s, o cálculo somou 0,311 s e o pico de RSS subiu de 1.283.792.896 para 1.465.647.104 bytes. A redução de 0,66 s nessa amostra é pequena ante a variabilidade da rede. A diferença entre 26,52 s no replay de rede para 192 MiB e 45,57 s com cálculo sugere margem no agendamento de pedidos sob o limite de memória. A terceira geração completa testou essas páginas junto com uma projeção de saída maior.
+
+## Terceira geração oficial
+
+Profundidade 4, página de até 192 MiB no decoder e 16.384 linhas (80 MiB) na projeção final. O mesmo prompt reproduziu **6294** (`Do`) e os mesmos **9.289.456.172 bytes**. A rodada levou **552,54 s** (0,001810 token/s de ponta a ponta), com 107 requisições HTTP e pico de RSS de 1.755.045.888 bytes. O decoder esperou 335,12 s e calculou em 0,988 s. Os embeddings consumiram 46,40 s, e a projeção final esperou 68,40 s e calculou em 0,952 s. Cabeçalho, metadados e importações somaram 58,28 s. A fila de pesos atingiu 584.662.022 bytes.
+
+Em relação à rodada de 128 MiB, houve 54 requisições a menos, mas o TTFT observado aumentou 14,33 s e o pico de RSS cresceu cerca de 364 MiB. A melhor rodada completa continua sendo 128 MiB no decoder com profundidade 4 e 8.192 linhas na saída. As opções maiores permanecem disponíveis para comparação sob outras condições de rede.
