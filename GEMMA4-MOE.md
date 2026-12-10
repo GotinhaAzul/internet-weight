@@ -1,5 +1,7 @@
 # Gemma 4 26B-A4B BF16 pela web
 
+Para manter o cache entre pedidos, veja o [servidor persistente e as medições](GEMMA4-SERVER.md).
+
 Este modo roda o [checkpoint oficial](https://huggingface.co/google/gemma-4-26B-A4B-it/tree/4d7ae4984b7db7de8f8457170b3f1a419ee76d52)
 na revisão fixa, pela interface CLI. Lê os dois shards via HTTP Range,
 sem montar nem persistir o checkpoint. Os pesos densos do passe continuam

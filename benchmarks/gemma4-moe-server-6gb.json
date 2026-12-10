@@ -1,0 +1,200 @@
+{
+  "model": "google/gemma-4-26B-A4B-it",
+  "revision": "4d7ae4984b7db7de8f8457170b3f1a419ee76d52",
+  "tested_code_commit": "8f5487b802b5e33059309244b57d469e9e11a9c5",
+  "prompt": "Hello",
+  "raw_prompt": true,
+  "weights_dtype": "BF16",
+  "threads": 4,
+  "workers": 8,
+  "device": "cloud CPU",
+  "guard_kind": "polled VmHWM, with server rusage on completed requests. Not a physical 6 GB machine.",
+  "selected_expert_ranges_reconciled": {
+    "verified": true,
+    "requests": [
+      {
+        "request_id": 1,
+        "routed_expert_ranges": 960,
+        "expert_ram_hits": 90,
+        "http_ranges": 967,
+        "http_bytes": 12615679596,
+        "failed_http_attempts": 0,
+        "token_ids": [
+          9259,
+          9259
+        ]
+      },
+      {
+        "request_id": 2,
+        "routed_expert_ranges": 960,
+        "expert_ram_hits": 180,
+        "http_ranges": 836,
+        "http_bytes": 9941225568,
+        "failed_http_attempts": 0,
+        "token_ids": [
+          9259,
+          9259
+        ]
+      }
+    ]
+  },
+  "measurements": {
+    "budget_bytes": 6000000000,
+    "reserve_for_os_bytes": 1500000000,
+    "process_rss_limit_bytes": 4500000000,
+    "observed_peak_rss_bytes": 3997749248,
+    "observed_peak_swap_bytes": 0,
+    "guard_stopped": false,
+    "requests": [
+      {
+        "event": "done",
+        "request_id": 1,
+        "text": "HelloHello",
+        "token_ids": [
+          9259,
+          9259
+        ],
+        "input_tokens": 1,
+        "output_tokens": 2,
+        "ttft_s": 182.25077947,
+        "prefill_s": 182.2456756670001,
+        "prefill_tokens_s": 0.005487098644947841,
+        "decode_s": 103.48212110100008,
+        "decode_tokens_s": 0.009663505051505325,
+        "total_s": 285.73413914599996,
+        "http_bytes": 12615679596,
+        "range_requests": 967,
+        "cache_hit_bytes": {
+          "common": 662793740,
+          "experts": 535265280,
+          "projection": 1476395008
+        },
+        "cache_hit_count": {
+          "common": 9,
+          "experts": 90,
+          "projection": 32
+        },
+        "cache_resident_bytes": {
+          "common": 662793740,
+          "experts": 535265280,
+          "projection": 1476395008
+        },
+        "process_peak_rss_bytes": 3974205440,
+        "tokens": [
+          {
+            "event": "token",
+            "request_id": 1,
+            "token_id": 9259,
+            "index": 1,
+            "elapsed_s": 182.25077947,
+            "interval_s": null,
+            "http_bytes": 7645066812,
+            "range_requests": 549,
+            "cache_hit_bytes": {
+              "common": 0,
+              "experts": 0,
+              "projection": 0
+            }
+          },
+          {
+            "event": "token",
+            "request_id": 1,
+            "token_id": 9259,
+            "index": 2,
+            "elapsed_s": 285.7329005710001,
+            "interval_s": 103.48212110100008,
+            "http_bytes": 4970612784,
+            "range_requests": 418,
+            "cache_hit_bytes": {
+              "common": 662793740,
+              "experts": 535265280,
+              "projection": 1476395008
+            }
+          }
+        ],
+        "client_ttft_s": 182.25411150299988,
+        "client_total_s": 285.7350574059999
+      },
+      {
+        "event": "done",
+        "request_id": 2,
+        "text": "HelloHello",
+        "token_ids": [
+          9259,
+          9259
+        ],
+        "input_tokens": 1,
+        "output_tokens": 2,
+        "ttft_s": 90.27761033999991,
+        "prefill_s": 90.27313239799992,
+        "prefill_tokens_s": 0.01107749308610627,
+        "decode_s": 94.52477972300017,
+        "decode_tokens_s": 0.010579236502115601,
+        "total_s": 184.80384993899997,
+        "http_bytes": 9941225568,
+        "range_requests": 836,
+        "cache_hit_bytes": {
+          "common": 1325587480,
+          "experts": 1070530560,
+          "projection": 2952790016
+        },
+        "cache_hit_count": {
+          "common": 18,
+          "experts": 180,
+          "projection": 64
+        },
+        "cache_resident_bytes": {
+          "common": 662793740,
+          "experts": 535265280,
+          "projection": 1476395008
+        },
+        "process_peak_rss_bytes": 3996696576,
+        "tokens": [
+          {
+            "event": "token",
+            "request_id": 2,
+            "token_id": 9259,
+            "index": 1,
+            "elapsed_s": 90.27761033999991,
+            "interval_s": null,
+            "http_bytes": 4970612784,
+            "range_requests": 418,
+            "cache_hit_bytes": {
+              "common": 662793740,
+              "experts": 535265280,
+              "projection": 1476395008
+            }
+          },
+          {
+            "event": "token",
+            "request_id": 2,
+            "token_id": 9259,
+            "index": 2,
+            "elapsed_s": 184.80239006300008,
+            "interval_s": 94.52477972300017,
+            "http_bytes": 4970612784,
+            "range_requests": 418,
+            "cache_hit_bytes": {
+              "common": 662793740,
+              "experts": 535265280,
+              "projection": 1476395008
+            }
+          }
+        ],
+        "client_ttft_s": 90.27885611300007,
+        "client_total_s": 184.80456244300012
+      }
+    ],
+    "startup": {
+      "header_s": 11.560927505000109,
+      "metadata_and_import_s": 20.171160980999957,
+      "startup_s": 20.173233053999866,
+      "process_initialization_s": 21.645485045999976,
+      "bootstrap_http_bytes": 137504
+    },
+    "server_pid": 6,
+    "verified": true,
+    "server_returncode": 0,
+    "checkpoint_files_in_run": []
+  }
+}

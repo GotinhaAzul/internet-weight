@@ -68,3 +68,29 @@ não é uma VM de 6 GB nem uma garantia para outros processos ou contextos.
   bytes descartados durante tentativas incompletas.
 - **Cache hit bytes:** soma de leituras satisfeitas pela RAM no pedido;
   uma página pode contar mais de uma vez, sem duplicar RAM residente.
+
+## Medição no checkpoint oficial
+
+Gemma 4 26B-A4B oficial em BF16, CPU da nuvem, quatro threads de cálculo,
+oito leitores HTTP. Dois pedidos sequenciais no mesmo PID. Prompt
+bruto `Hello` (1 token de entrada), 2 tokens gerados por pedido, ambos
+9259. São amostras curtas, não uma medição sustentada de conversa.
+
+| Pedido | TTFT cliente | Prefill | Prefill tok/s | Decode tok/s | HTTP no pedido | Tempo total |
+|---|---:|---:|---:|---:|---:|---:|
+| Frio (cache vazio) | 182,3 s | 182,2 s | 0,0055 | 0,0097 | 12,62 GB | 285,7 s |
+| Quente (mesmo processo) | 90,3 s | 90,3 s | 0,0111 | 0,0106 | 9,94 GB | 184,8 s |
+
+Inicialização separada: **21,6 s**.
+Pico de RSS do processo: **4,00 GB (3,72 GiB)**,
+sem swap e sem arquivo de pesos. O cache reteve
+**2,491 GiB** de payload.
+
+O segundo pedido transferiu **21,2% menos** dados. A projeção
+reaproveitou **2,95 GB** ao
+longo dos dois tokens. Esses bytes são reutilizações, não RAM adicional.
+O verificador reconciliou os ranges com as rotas dos especialistas e
+os tokens recebidos pelo cliente. O teste reduzido confirmou que
+desabilitar o cache da projeção faz a checagem de tráfego quente falhar.
+
+Dados estruturados: [benchmarks/gemma4-moe-server-6gb.json](benchmarks/gemma4-moe-server-6gb.json).
