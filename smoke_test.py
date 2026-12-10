@@ -120,7 +120,7 @@ def main():
                 print("OK: prefetch preserves the tokens and exact set of HTTP reads:", ahead_stats["token_ids"])
 
                 deeper = cli("deeper", "--prefetch-next-layer", "--prefetch-depth", "4",
-                             "--decoder-page-mib", "128")
+                             "--decoder-page-mib", "192", "--head-page-rows", "16384")
                 assert deeper.returncode == 0, deeper.stderr
                 deeper_stats = next(json.loads(line) for line in deeper.stderr.splitlines() if line.startswith("{"))
                 assert deeper_stats["token_ids"] == stats["token_ids"], deeper_stats
