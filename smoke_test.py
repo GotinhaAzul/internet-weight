@@ -116,6 +116,28 @@ def main():
                 assert not list(Path(client).glob("**/*.safetensors"))
                 print("OK: HTTP 206, local token parity, and measured ranges:", stats["token_ids"])
 
+                start = len(requests)
+                disk = subprocess.run([sys.executable, str(Path(__file__).with_name("iw.py").resolve()),
+                    "run", "--model", "gemma", "--source", "disk", "--path", str(root),
+                    "--prompt", "hello world hello", "--tokens", "3", "--ram-mib", "1",
+                    "--threads", "2"], cwd=client, capture_output=True, text=True, timeout=90)
+                assert disk.returncode == 0, disk.stderr
+                ds = next(json.loads(line) for line in disk.stderr.splitlines() if line.startswith("{"))
+                assert ds["weight_source"] == "disk" and ds["checkpoint_bytes"] == 0 and len(requests) == start
+                assert ds["ram_hits"] > 0 and 0 < ds["ram_cache_bytes"] <= 1024**2
+                assert ds["token_ids"] == stats["token_ids"] and disk.stdout.strip() == good.stdout.strip()
+                print("OK: launcher disk + RAM cache, offline, same tokens:", ds["token_ids"])
+
+                cached_web = cli("ram-web", "--ram-cache-mib", "1")
+                assert cached_web.returncode == 0, cached_web.stderr
+                rs = next(json.loads(line) for line in cached_web.stderr.splitlines() if line.startswith("{"))
+                assert rs["token_ids"] == stats["token_ids"]
+                assert rs["ram_hit_bytes"] > 0
+                assert rs["checkpoint_bytes"] + rs["ram_hit_bytes"] == stats["checkpoint_bytes"]
+                assert rs["range_requests"] < stats["range_requests"] and not list(Path(client).glob("**/*.safetensors"))
+                print(f"OK: web + RAM: {stats['range_requests']} -> {rs['range_requests']} requests, identical tokens")
+
+
                 engine_file = Path(__file__).with_name("engine.py").resolve()
                 pinned_origin = f"http://127.0.0.1:{server.server_port}/pinned"
                 pinned = subprocess.run([

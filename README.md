@@ -1,11 +1,85 @@
 # internet-weight
 
-Experimento de **inferência local com pesos buscados pela web**. O primeiro alvo é geração de texto com Gemma 4 E4B IT na CPU, sem colocar um checkpoint no disco ou na memória inteira do cliente.
+Protótipo de inferência local com pesos em disco, RAM ou na web. O caminho
+principal usa **llama.cpp e GGUF**. O experimento Gemma 4 BF16, que busca os
+pesos densos por HTTP, continua disponível pela mesma TUI como backend separado.
+
+## Começar no Linux
+
+Requer Git, compilador C/C++, CMake, libcurl-dev ≥ 7.85 e Python 3 com curses.
+Compile uma vez; depois só é preciso o GGUF local.
 
 ```sh
-python engine.py probe
+bash build_llama.sh cpu              # ou cuda, hip, vulkan, metal
+python3 iw.py
 ```
 
-O probe não precisa de dependências Python externas. Ele verifica a leitura de uma linha de embedding do checkpoint oficial. Para gerar tokens, instalar as dependências, medir memória e comparar com uma referência local independente, siga o [guia do experimento](EXPERIMENTO.md).
+A TUI abre em **llama.cpp / disco / CPU**. Selecione o GGUF ou já passe o
+caminho: `python3 iw.py --path /caminho/modelo.gguf`. Use as setas e Enter para
+editar, R para rodar, L para alternar saída/log, PgUp/PgDn para navegar,
+Esc para cancelar e Q para sair. Ctrl+U limpa um campo em edição.
 
-O [paper](paper.md) descreve a proposta mais ampla de paginação de pesos. Esta implementação é um experimento inicial para um modelo denso; não implementa cache de especialistas MoE.
+Durante a geração, acompanhe **tempo até o primeiro token, tokens/s, ID do
+último token, RAM do processo, I/O físico no Linux** e, quando o backend
+fornece, VRAM e tráfego da web. Métricas indisponíveis ficam como **—**.
+No llama.cpp, o valor de VRAM é o uso global das GPUs dedicadas reportadas,
+não uma atribuição ao processo. A captura da taxa vem da geração de tokens,
+não do tamanho do texto exibido.
+
+| Backend | Disco | RAM | Web |
+| --- | --- | --- | --- |
+| llama.cpp | GGUF por mmap, PLE em demanda | GGUF residente; precisa caber na memória | Qwen4: GGUF principal local, somente tabela BF16 na web |
+| Gemma 4 E4B BF16 | safetensors e metadados locais | cache limitado em RAM, acima de disco, web ou híbrido | pesos por HTTP, com opção de cache persistente de uma parte |
+
+**CPU e GPU são escolhas independentes.** No llama.cpp, selecione GPU para
+usar o binário compilado com esse backend; há controle de camadas na GPU,
+especialistas MoE na CPU e tamanho do cache de especialistas em VRAM. O
+Gemma por HTTP usa PyTorch; precisa das [dependências](requirements.txt) e,
+para GPU, de um PyTorch com backend compatível com BF16. GPU não foi
+validada nesta VM. Não há fallback silencioso quando você solicita GPU e
+não existe um backend disponível.
+
+### Exemplos reproduzíveis
+
+```sh
+# GGUF local, CPU
+python3 iw.py run --source disk --path /modelos/meu.gguf --prompt 'Oi' --tokens 32
+
+# Qwen4: arquivo principal local e tabela n-gram na web, sem baixar a tabela
+python3 iw.py --source web --path /modelos/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
+
+# Gemma remoto, com até 512 MiB reaproveitados na RAM (instale requirements.txt antes)
+python3 iw.py --model gemma --source web --ram-mib 512
+
+# Gemma offline: pasta com model.safetensors, configuração, tokenizer e template
+python3 iw.py --model gemma --source disk --path /modelos/gemma-4-E4B-it
+```
+
+O Gemma híbrido usa o mesmo layout no preparo e na geração. Escolha **Disco
++ Web**, informe uma pasta de cache e tecle **W**; o limite padrão é 4430 MiB.
+Em scripts, use `python3 iw.py warm --model gemma --source hybrid --path .weights-cache --cache-mib 4430`.
+O cache em RAM não persiste entre execuções. Prefira um orçamento que deixe
+RAM livre para o KV cache, os buffers e o sistema.
+
+### Evidência e limites
+
+- No Qwen4 reduzido, **640 logits idênticos bit a bit** (tabela local vs.
+  web); a CLI produziu a mesma saída em disco, RAM e PLE remota. O teste
+  de terminal real viu métricas enquanto o llama.cpp ainda gerava.
+- O [relay opcional](qwen4-ple-web/README.md#relay-opcional) juntou 47
+  intervalos em **7 pedidos HTTP** na fixture Qwen4, com os mesmos logits.
+  Sem relay, a CDN pública continua funcionando com HTTP Range paralelo.
+- No Gemma reduzido, o cache de RAM cortou de **28 para 14 pedidos** sem
+  mudar os tokens. O modo disco + RAM rodou sem solicitações à origem.
+- São testes de integração, não números de desempenho do IQ4_XS completo
+  ou de GPU. Para o primeiro token oficial do Gemma BF16 e os resultados
+  anteriores, veja [MEDICOES.md](MEDICOES.md). Para reproduzir, veja
+  [EXPERIMENTO.md](EXPERIMENTO.md) e [o guia do patch](qwen4-ple-web/README.md).
+- **Não é um leitor web genérico de GGUFs.** Fora do Gemma paginado, a web
+  serve apenas a tabela PLE do Qwen4. O [paper](paper.md) descreve a proposta
+  mais ampla.
+
+Para coletar eventos JSON junto do log sem abrir a TUI, use
+`IW_TELEMETRY=1 python3 iw.py run …`. Em uma comparação controlada, mantenha
+prompt, contexto, precisão da tabela e offload iguais; compare o primeiro
+token, a taxa depois do primeiro token e os bytes movidos.

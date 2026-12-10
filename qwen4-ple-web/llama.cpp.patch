@@ -161,10 +161,10 @@ index 56f432f..f408a62 100644
      // limite value embeddings
 diff --git a/src/llama-ple-web.cpp b/src/llama-ple-web.cpp
 new file mode 100644
-index 0000000..3235ff3
+index 0000000..d5d94e9
 --- /dev/null
 +++ b/src/llama-ple-web.cpp
-@@ -0,0 +1,305 @@
+@@ -0,0 +1,377 @@
 +#include "llama-ple-web.h"
 +
 +#include "ggml.h"
@@ -172,6 +172,9 @@ index 0000000..3235ff3
 +
 +#include <algorithm>
 +#include <cstring>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
 +#include <list>
 +#include <mutex>
 +#include <stdexcept>
@@ -193,6 +196,8 @@ index 0000000..3235ff3
 +    std::string content_range;
 +    std::string encoding;
 +    std::string etag;
++    std::string protocol;
++    std::string post;
 +    int status = 0;
 +    CURLcode result = CURLE_FAILED_INIT;
 +    std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> easy{nullptr, curl_easy_cleanup};
@@ -212,6 +217,7 @@ index 0000000..3235ff3
 +            r.content_range.clear();
 +            r.encoding.clear();
 +            r.etag.clear();
++            r.protocol.clear();
 +            r.body.clear();
 +        } else {
 +            const auto colon = line.find(':');
@@ -227,6 +233,7 @@ index 0000000..3235ff3
 +                    if (name == "content-range")      r.content_range = std::move(value);
 +                    if (name == "content-encoding")   r.encoding = std::move(value);
 +                    if (name == "etag")               r.etag = std::move(value);
++                    if (name == "x-iw-batch")         r.protocol = std::move(value);
 +                }
 +            }
 +        }
@@ -243,7 +250,7 @@ index 0000000..3235ff3
 +    if (r.status >= 300 && r.status < 400) {
 +        return len;
 +    }
-+    if (r.status != 206 || len > r.size - r.body.size()) {
++    if (r.status != (r.post.empty() ? 206 : 200) || len > r.size - r.body.size()) {
 +        return 0;
 +    }
 +    try {
@@ -273,6 +280,11 @@ index 0000000..3235ff3
 +    uint64_t num_rows = 0;
 +    size_t row_width = 0;
 +    std::string etag;
++    bool batched = false;
++    bool telemetry = std::getenv("IW_TELEMETRY") != nullptr;
++    uint64_t requests = 0;
++    uint64_t bytes = 0;
++    uint64_t hits = 0;
 +    std::mutex mutex;
 +    using cache_entry = std::pair<int32_t, std::vector<uint16_t>>;
 +    std::list<cache_entry> cache;
@@ -296,6 +308,7 @@ index 0000000..3235ff3
 +        reads.emplace_back(0, header_bytes);
 +        transfer(reads);
 +        const auto & header = reads.front().body;
++        batched = reads.front().protocol == "iw1";
 +        ggml_context * tensors_raw = nullptr;
 +        std::unique_ptr<gguf_context, decltype(&gguf_free)> gguf(
 +            gguf_init_from_buffer(header.data(), header.size(), {true, &tensors_raw}), gguf_free);
@@ -316,6 +329,33 @@ index 0000000..3235ff3
 +    }
 +
 +    void transfer(std::vector<range_read> & reads) {
++        if (batched && reads.size() > 1) {
++            std::string query = "IWB1";
++            auto append = [&](uint64_t n, int width) {
++                for (int i = 0; i < width; ++i) {
++                    query.push_back(static_cast<char>(n >> (8*i)));
++                }
++            };
++            append(reads.size(), 4);
++            size_t payload = 0;
++            for (auto & r : reads) {
++                append(r.first, 8);
++                append(r.size, 4);
++                payload += r.size;
++            }
++            std::vector<range_read> combined;
++            combined.emplace_back(0, payload);
++            combined.front().post = std::move(query);
++            transfer(combined);
++            const auto & body = combined.front().body;
++            size_t offset = 0;
++            for (auto & r : reads) {
++                r.body.assign(body.begin() + offset, body.begin() + offset + r.size);
++                offset += r.size;
++            }
++            return;
++        }
++        const auto start = std::chrono::steady_clock::now();
 +        // Handles are removed on all exits; the multi handle retains the connection pool.
 +        struct detach {
 +            CURLM * multi;
@@ -336,10 +376,16 @@ index 0000000..3235ff3
 +            };
 +            const std::string bytes = std::to_string(r.first) + "-" + std::to_string(r.first + r.size - 1);
 +            opt(CURLOPT_URL, url.c_str());
-+            opt(CURLOPT_RANGE, bytes.c_str());
++            if (r.post.empty()) {
++                opt(CURLOPT_RANGE, bytes.c_str());
++            } else {
++                opt(CURLOPT_POST, 1L);
++                opt(CURLOPT_POSTFIELDS, r.post.data());
++                opt(CURLOPT_POSTFIELDSIZE, static_cast<long>(r.post.size()));
++            }
 +            opt(CURLOPT_PROTOCOLS_STR, allow_http ? "http" : "https");
 +            opt(CURLOPT_REDIR_PROTOCOLS_STR, "https");
-+            opt(CURLOPT_FOLLOWLOCATION, allow_http ? 0L : 1L);
++            opt(CURLOPT_FOLLOWLOCATION, allow_http || !r.post.empty() ? 0L : 1L);
 +            opt(CURLOPT_MAXREDIRS, 5L);
 +            opt(CURLOPT_CONNECTTIMEOUT_MS, 15000L);
 +            opt(CURLOPT_TIMEOUT_MS, 45000L);
@@ -373,6 +419,13 @@ index 0000000..3235ff3
 +            }
 +        }
 +        for (auto & r : reads) {
++            if (!r.post.empty()) {
++                if (r.status != 200 || r.result != CURLE_OK || r.body.size() != r.size ||
++                    r.protocol != "iw1" || r.etag != etag || !r.encoding.empty()) {
++                    throw std::runtime_error("PLE web: invalid batch response, HTTP " + std::to_string(r.status));
++                }
++                continue;
++            }
 +            const auto prefix = "bytes " + std::to_string(r.first) + "-" + std::to_string(r.first + r.size - 1) + "/";
 +            if (r.status != 206 || r.result != CURLE_OK || r.body.size() != r.size ||
 +                (!r.encoding.empty() && r.encoding != "identity") || r.content_range.rfind(prefix, 0) != 0) {
@@ -392,6 +445,19 @@ index 0000000..3235ff3
 +                throw std::runtime_error("PLE web: inconsistent remote object");
 +            }
 +        }
++        requests += reads.size();
++        for (const auto & r : reads) {
++            bytes += r.size;
++        }
++        if (telemetry) {
++            const double wait = std::chrono::duration<double, std::milli>(
++                    std::chrono::steady_clock::now() - start).count();
++            std::fprintf(stderr, "{\"iw_event\":\"ple\",\"checkpoint_bytes\":%llu,"
++                    "\"range_requests\":%llu,\"ram_hits\":%llu,\"web_batch_ms\":%.2f}\n",
++                    static_cast<unsigned long long>(bytes), static_cast<unsigned long long>(requests),
++                    static_cast<unsigned long long>(hits), wait);
++            std::fflush(stderr);
++        }
 +    }
 +
 +    std::vector<uint16_t> gather(const int32_t * ids, size_t count) {
@@ -409,6 +475,7 @@ index 0000000..3235ff3
 +                missing[id].push_back(i);
 +            } else {
 +                cache.splice(cache.begin(), cache, it->second);
++                ++hits;
 +                std::memcpy(out.data() + i * row_width, it->second->second.data(), stride);
 +            }
 +        }
@@ -450,6 +517,11 @@ index 0000000..3235ff3
 +                    }
 +                }
 +            }
++        }
++        if (telemetry && unique.empty()) {
++            std::fprintf(stderr, "{\"iw_event\":\"ple_cache\",\"ram_hits\":%llu}\n",
++                    static_cast<unsigned long long>(hits));
++            std::fflush(stderr);
 +        }
 +        return out;
 +    }
@@ -612,3 +684,107 @@ index 29950e3..6249a18 100644
      ple_inp->rows = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_heads * n_tokens);
      ggml_set_input(ple_inp->rows);
      ggml_tensor * rows = ple_inp->rows;
+diff --git a/tools/completion/completion.cpp b/tools/completion/completion.cpp
+index b5b5daf..94c04e9 100644
+--- a/tools/completion/completion.cpp
++++ b/tools/completion/completion.cpp
+@@ -5,9 +5,12 @@
+ #include "sampling.h"
+ #include "llama.h"
+ #include "chat.h"
++#include "ggml.h"
++#include "ggml-backend.h"
+ 
+ #include <clocale>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <ctime>
+ #include <fstream>
+@@ -85,6 +88,14 @@ int llama_completion(int argc, char ** argv);
+ 
+ int llama_completion(int argc, char ** argv) {
+     std::setlocale(LC_NUMERIC, "C");
++    const bool iw_stats = std::getenv("IW_TELEMETRY") != nullptr;
++    const auto iw_started = ggml_time_us();
++    int64_t iw_first = 0;
++    int iw_tokens = 0;
++    if (iw_stats) {
++        std::fputs("{\"iw_event\":\"load\"}\n", stderr);
++        std::fflush(stderr);
++    }
+ 
+     common_params params;
+     g_params = &params;
+@@ -95,6 +106,38 @@ int llama_completion(int argc, char ** argv) {
+         return 1;
+     }
+ 
++    int64_t iw_gpu_at = 0;
++    auto iw_gpu_stats = [&]() {
++        if (!iw_stats || params.n_gpu_layers == 0) {
++            return;
++        }
++        const auto now = ggml_time_us();
++        if (now - iw_gpu_at < 1000000) {
++            return;
++        }
++        iw_gpu_at = now;
++        size_t used = 0;
++        size_t total = 0;
++        for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
++            const auto dev = ggml_backend_dev_get(i);
++            if (ggml_backend_dev_type(dev) != GGML_BACKEND_DEVICE_TYPE_GPU) {
++                continue;
++            }
++            size_t f = 0;
++            size_t t = 0;
++            ggml_backend_dev_memory(dev, &f, &t);
++            if (t && f <= t) {
++                total += t;
++                used += t - f;
++            }
++        }
++        if (total) {
++            std::fprintf(stderr, "{\"iw_event\":\"gpu\",\"gpu_used_bytes\":%zu,\"gpu_total_bytes\":%zu}\n",
++                         used, total);
++            std::fflush(stderr);
++        }
++    };
++
+     auto & sparams = params.sampling;
+ 
+     // save choice to use color for later
+@@ -159,6 +202,11 @@ int llama_completion(int argc, char ** argv) {
+ 
+     // start measuring performance timings from here
+     llama_perf_context_reset(ctx);
++    if (iw_stats) {
++        iw_gpu_stats();
++        std::fputs("{\"iw_event\":\"prefill\"}\n", stderr);
++        std::fflush(stderr);
++    }
+ 
+     const int n_ctx_train = llama_model_n_ctx_train(model);
+     const int n_ctx = llama_n_ctx(ctx);
+@@ -665,6 +713,20 @@ int llama_completion(int argc, char ** argv) {
+         if ((int) embd_inp.size() <= n_consumed && !is_interacting) {
+ 
+             const llama_token id = common_sampler_sample(smpl, ctx, -1);
++            if (iw_stats) {
++                const auto now = ggml_time_us();
++                iw_gpu_stats();
++                if (!iw_tokens++) {
++                    iw_first = now;
++                }
++                const double rate = (iw_tokens > 1 && now > iw_first)
++                    ? 1e6 * (iw_tokens - 1) / (now - iw_first) : 0;
++                std::fprintf(stderr, "{\"iw_event\":\"token\",\"generated_tokens\":%d,"
++                    "\"token_id\":%d,\"ttft_s\":%.6f,\"live_tokens_s\":%.6f}\n",
++                    iw_tokens, id, (iw_first - iw_started) / 1e6, rate);
++                std::fflush(stderr);
++            }
++
+ 
+             common_sampler_accept(smpl, id, /* accept_grammar= */ true);
+ 

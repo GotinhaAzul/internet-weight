@@ -7,8 +7,7 @@ Qwen4. O caminho em disco continua igual quando se passa um arquivo a `--ple`.
 
 ## Compilar e rodar
 
-Requer compilador C++17, Git, CMake e headers do libcurl ≥ 7.85. Aponte `iw`
-para o clone do internet-weight na branch `qwen4/ple-web`.
+Requer compilador C++17, Git, CMake e headers do libcurl ≥ 7.85. Aponte `iw` para o clone do internet-weight. O script da raiz `bash build_llama.sh` automatiza a compilação.
 
 ```sh
 iw=/caminho/do/internet-weight
@@ -77,7 +76,7 @@ c++ -std=c++17 -O2 -Iinclude -Isrc -Iggml/include "$src/decode.cpp" \
 c++ -std=c++17 -O2 -DPLE_WEB_PROBE -Iinclude -Isrc -Iggml/include "$src/decode.cpp" \
   -L"$web_lib" -Wl,-rpath,"$web_lib" -lllama -o decode-web
 PYTHONPATH=gguf-py python "$src/test_integration.py" fixtures/qwen4exp-moe.gguf \
-  ./decode-web --baseline ./decode-baseline --completion build/bin/llama-completion
+  ./decode-web --baseline ./decode-baseline --completion build/bin/llama-completion --platform
 python "$src/check_hf.py" ./decode-web
 ```
 
@@ -91,6 +90,26 @@ modelo (metadados e buffers de trabalho são extras). Ele valida o tamanho e
 independente por faixa. O servidor pode observar os offsets das linhas
 derivados do texto; não é equivalente a rodar sem rede.
 A busca direta não libera a próxima etapa do grafo até as linhas chegarem.
-Vizinhas viram uma faixa só; linhas distantes ainda podem exigir vários
-pedidos HTTP. Um endpoint que devolva faixas disjuntas numa única resposta
-é uma otimização futura, não um requisito para este protótipo.
+Vizinhas viram uma faixa só; diretamente numa CDN, linhas distantes ainda
+podem exigir vários pedidos HTTP. O relay abaixo é opcional e faz um
+pedido por lote de até 32 faixas.
+
+## Relay opcional
+
+Se você já hospeda a tabela em outro computador, inicie lá:
+
+```sh
+python3 qwen4-ple-web/relay.py /caminho/tabela-bf16.gguf
+```
+
+Para testar na mesma máquina use `--origin http://127.0.0.1:8765/table`.
+Para acesso remoto, use um proxy HTTPS privado apontando para o relay e
+passe a URL dele em `--origin` na TUI ou `--ple` no binário. Não exponha
+o servidor Python diretamente à internet. Ele serve um único arquivo e
+não executa o modelo; os pesos principais e toda a inferência seguem no
+cliente. A CDN pública do Hugging Face continua como padrão, sem relay.
+
+O teste de integração comparou o mesmo grafo com o protocolo de lote e
+obteve **7 pedidos HTTP para 47 intervalos distintos**, com os mesmos
+640 logits. Essa redução mede pedidos, não uma garantia de latência no
+seu provedor.

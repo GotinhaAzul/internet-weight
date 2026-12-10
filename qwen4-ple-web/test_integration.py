@@ -11,6 +11,16 @@ import re
 import subprocess
 import tempfile
 from threading import Thread
+import os
+import pty
+import fcntl
+import select
+import struct
+import sys
+import termios
+import time
+
+from relay import DiskRanges, Handler as RelayHandler, Server as RelayServer
 
 import numpy as np
 from gguf import GGUFReader, GGUFWriter, GGMLQuantizationType, quantize
@@ -111,6 +121,7 @@ def main():
     p.add_argument("decode", type=Path)
     p.add_argument("--baseline", type=Path)
     p.add_argument("--completion", type=Path)
+    p.add_argument("--platform", action="store_true", help="Exercise the relay, shared launcher and curses TUI")
     args = p.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
@@ -159,6 +170,95 @@ def main():
             reads = [(a, b) for path, a, b in requests if path == "/probe"]
             assert len(reads) == 4, reads  # header + 3 coalesced ranges, no rereads on second pass
             print(f"ROWS: exact ordering and BF16 data, coalescing + RAM hits; SHA-256 {sha256(probe).hexdigest()}.")
+
+        if args.platform:
+            assert args.completion, "--platform needs --completion"
+            check_platform(args, local, table, data, desired=want)
+
+
+
+def check_platform(args, local, table, data, desired):
+    launcher = Path(__file__).resolve().parents[1] / "iw.py"
+    flags = ["--llama", str(args.completion.resolve()), "--path", str(local),
+             "--prompt", "test prompt for the remote table", "--tokens", "8", "--threads", "2", "--context", "128"]
+    table.write_bytes(data)
+    prefix = [sys.executable, str(launcher)]
+    disk = subprocess.run(prefix + ["run", "--source", "disk", *flags], capture_output=True, timeout=30)
+    ram = subprocess.run(prefix + ["run", "--source", "ram", *flags], capture_output=True, timeout=30)
+    assert require_ok(disk) == require_ok(ram) and disk.stdout.strip()
+    # Isolate the relay's only copy from the path that llama.cpp auto-discovers.
+    remote = table.with_name("relay-only.gguf")
+    table.rename(remote)
+    source = DiskRanges(remote)
+    calls = []
+    class SlowHandler(RelayHandler):
+        def reply(self, ranges, batch):
+            calls.append(("POST" if batch else "GET", len(ranges)))
+            time.sleep(0.12)
+            super().reply(ranges, batch)
+
+        def log_message(self, *args):
+            pass
+
+    try:
+        with RelayServer(("127.0.0.1", 0), source) as server:
+            server.RequestHandlerClass = SlowHandler
+            t = Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                url = f"http://127.0.0.1:{server.server_port}/table"
+                batched = require_ok(run(args.decode, local, url))
+                assert batched == desired
+                naive = sum(num for _, num in calls)
+                assert any(kind == "POST" and num > 1 for kind, num in calls) and len(calls) < naive
+                print(f"RELAY: {len(calls)} HTTP requests instead of {naive} individual ranges; identical logits.")
+                opts = ["--source", "web", "--origin", url, *flags]
+                cli = subprocess.run(prefix + ["run", *opts], capture_output=True, timeout=30)
+                assert require_ok(cli) == disk.stdout
+                print("LAUNCHER: same output from disk, resident RAM and remote table.")
+                terminal_test(prefix + ["tui", *opts])
+            finally:
+                server.shutdown()
+                t.join()
+    finally:
+        source.file.close()
+
+
+def terminal_test(cmd):
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 140, 0, 0))
+    proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave,
+                            env={**os.environ, "TERM": "xterm-256color"})
+    os.close(slave)
+    seen = b""
+
+    def wait_for(marker):
+        nonlocal seen
+        end = time.monotonic() + 25
+        while marker not in seen and time.monotonic() < end:
+            if select.select([master], [], [], .2)[0]:
+                try:
+                    seen += os.read(master, 131072)
+                except OSError:
+                    break
+        assert marker in seen, seen[-4000:]
+
+    try:
+        wait_for(b"CONFIGURA")
+        os.write(master, b"r")
+        wait_for(b"Executando")
+        wait_for(b"tok/s")
+        assert "Concluído".encode() not in seen, "metrics were not visible before exit"
+        wait_for("Concluído".encode())
+        assert b"Web:" in seen and b"RAM do processo" in seen
+        os.write(master, b"q")
+        assert proc.wait(timeout=5) == 0
+        print("TUI: PTY showed live token rate during actual llama.cpp generation, then completion.")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        os.close(master)
 
 
 if __name__ == "__main__":

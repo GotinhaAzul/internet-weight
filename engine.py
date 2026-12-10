@@ -1,4 +1,4 @@
-"""CPU text inference with demand-paged Gemma 4 weights."""
+"""Local text inference with demand-paged Gemma 4 weights."""
 import argparse
 import hashlib
 import hmac
@@ -7,6 +7,7 @@ from collections import deque
 from itertools import islice
 import json
 import math
+import os
 from tempfile import TemporaryDirectory
 from pathlib import Path
 import re
@@ -17,6 +18,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from weight_cache import WeightCache, select_ranges
+from weight_sources import DiskRanges, RamRanges
 
 REPO = "google/gemma-4-E4B-it"
 REV = "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"
@@ -28,7 +30,7 @@ MAX_PREFETCH_BYTES = 640 * 1024**2
 
 
 class Weights:
-    def __init__(self, base_url=BASE_URL, progress=False):
+    def __init__(self, base_url=BASE_URL, progress=False, checkpoint=None):
         self.base_url = base_url.rstrip("/")
         self.progress = progress
         self.lock = Lock()
@@ -36,12 +38,14 @@ class Weights:
         self.requests = 0
         self.http_setup_s = 0.0
         self.http_body_s = 0.0
-        self.size = None
+        self.disk = DiskRanges(Path(checkpoint) / "model.safetensors") if checkpoint is not None else None
+        self.size = self.disk.size if self.disk else None
         self.local_cache = None
+        self.ram_cache = None
         self.local_bytes = 0
         self.local_reads = 0
         self.local_fallbacks = 0
-        if self.base_url == BASE_URL:
+        if self.disk is None and self.base_url == BASE_URL:
             header = self.read(0, PINNED_HEADER_BYTES)
             length = int.from_bytes(header[:8], "little")
             if not 2 <= length or length + 8 != len(header):
@@ -55,6 +59,23 @@ class Weights:
         self.base = 8 + length
 
     def read(self, start, length):
+        key = start, length
+        if self.ram_cache is not None:
+            raw = self.ram_cache.get(key)
+            if raw is not None:
+                return raw
+        raw = self.read_source(start, length)
+        if self.ram_cache is not None:
+            self.ram_cache.put(key, raw)
+        return raw
+
+    def read_source(self, start, length):
+        if self.disk is not None:
+            raw = self.disk.read(start, length)
+            with self.lock:
+                self.local_bytes += length
+                self.local_reads += 1
+            return raw
         expected = None
         if self.local_cache is not None:
             expected = self.local_cache.expected(start, length)
@@ -131,6 +152,8 @@ class Weights:
             stride = math.prod(shape[1:]) * width
             lo, hi = lo + first * stride, lo + (first + count) * stride
             shape = [count, *shape[1:]]
+        if lo < 0 or self.size is None or self.base + hi > self.size:
+            raise ValueError(f"Tensor extends outside checkpoint: {name}")
         return self.base + lo, self.base + hi, shape, info["dtype"]
 
     def slice(self, name, first=None, count=None):
@@ -154,15 +177,23 @@ def embedding_ranges(weights, keys, indices, merge=False):
             yield key, members
 
 
-def load_startup(base_url, workers, progress=False, overlap=False):
-    """Read the header and metadata with a single bounded HTTP worker pool."""
+def load_startup(base_url, workers, progress=False, overlap=False, checkpoint=None):
+    """Use local metadata in disk mode; no network or Hub cache is needed."""
     started = time.perf_counter()
 
     def header():
         begin = time.perf_counter()
-        weights = Weights(base_url, progress=progress)
+        weights = Weights(base_url, progress=progress, checkpoint=checkpoint)
         return weights, time.perf_counter() - begin
 
+    if checkpoint is not None:
+        from transformers import AutoConfig, AutoTokenizer
+        weights, header_s = header()
+        begin = time.perf_counter()
+        config = AutoConfig.from_pretrained(checkpoint, local_files_only=True)
+        tokenizer = AutoTokenizer.from_pretrained(checkpoint, local_files_only=True)
+        return weights, config, tokenizer, dict(header_s=header_s,
+            metadata_and_import_s=time.perf_counter() - begin, startup_s=time.perf_counter() - started)
     if not overlap:
         weights, header_s = header()
 
@@ -194,7 +225,8 @@ def load_startup(base_url, workers, progress=False, overlap=False):
 
 
 def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefetch_depth=1, page_bytes=MAX_PAGE, head_rows=8192,
-                prefetch_bytes=MAX_PREFETCH_BYTES, embedding_mode="separate", prefetch_auxiliary=False, profile=None, cache_plan=None):
+                prefetch_bytes=MAX_PREFETCH_BYTES, embedding_mode="separate", prefetch_auxiliary=False, profile=None, cache_plan=None,
+                device="cpu", attention="eager"):
     import torch
     from transformers import Gemma4ForCausalLM
 
@@ -227,10 +259,26 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
         # Do not queue the whole checkpoint; only this module or head window.
         return pool.map(fn, jobs) if pool else map(fn, jobs)
 
-    config._attn_implementation = "eager"
-    with torch.device('meta'):
-        model = Gemma4ForCausalLM(config)
-    model.model.rotary_emb = type(model.model.rotary_emb)(config)
+    target = torch.device(device)
+
+    def place(value):
+        return value.to(target) if target.type != "cpu" else value
+
+    config._attn_implementation = attention
+
+    class PagedGemma(Gemma4ForCausalLM):
+        @property
+        def device(self):
+            # Inactive weights are meta tensors; generation state lives on the compute device.
+            return target
+
+        @property
+        def dtype(self):
+            return torch.bfloat16
+
+    with torch.device("meta"):
+        model = PagedGemma(config)
+    model.model.rotary_emb = type(model.model.rotary_emb)(config, device=target)
     model.eval()
 
     def embedding_tensor(key, first, count):
@@ -248,8 +296,8 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                     rows.append(value)
                     profile["embedding_bytes"] += byte_count
                     profile["embedding_requests"] += 1
-            rows = torch.cat(rows)
-            result = rows[inverse] * scale.to(rows.dtype)
+            rows = place(torch.cat(rows))
+            result = rows[inverse] * scale.to(device=target, dtype=rows.dtype)
             profile["embedding_s"] += time.perf_counter() - started
             return result
         return forward
@@ -295,7 +343,8 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                 for future in pending_rows:
                     collect(future.result())
 
-            embeds, per_layer = (torch.cat(rows[key])[inverse] * scale.to(rows[key][0].dtype)
+            embeds, per_layer = (place(torch.cat(rows[key]))[inverse] *
+                                 scale.to(device=target, dtype=rows[key][0].dtype)
                                  for key, scale in scales.items())
             kwargs.update(input_ids=None, inputs_embeds=embeds, per_layer_inputs=per_layer.reshape(
                 *ids.shape, config.num_hidden_layers, config.hidden_size_per_layer_input))
@@ -320,7 +369,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                 started = time.perf_counter()
                 value = next(results)
                 received = time.perf_counter()
-                parts.append(torch.nn.functional.linear(hidden, value))
+                parts.append(torch.nn.functional.linear(hidden, place(value)))
                 profile["head_wait_s"] += received - started
                 profile["head_compute_s"] += time.perf_counter() - received
         return torch.cat(parts, dim=-1)
@@ -403,7 +452,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                         raw = next(results)
                         profile[f"{phase}_wait_s"] += time.perf_counter() - waiting
                         for offset, shape, kind, (owner, name, original, key) in members:
-                            value = decode(raw, shape, kind, offset)
+                            value = place(decode(raw, shape, kind, offset))
                             if value.shape != original.shape:
                                 raise ValueError(f"Shape mismatch: {key}")
                             if isinstance(original, torch.nn.Parameter):
@@ -503,8 +552,14 @@ def main():
     cli.add_argument("--prompt", default="Quanto é dois mais dois?")
     cli.add_argument("--max-new-tokens", type=int, default=1)
     cli.add_argument("--base-url", default=BASE_URL, help="Static HTTP directory for the same checkpoint")
+    cli.add_argument("--checkpoint", type=Path, help="Read model.safetensors and metadata from this directory (offline)")
+    cli.add_argument("--ram-cache-mib", type=int, default=0, help="Keep up to this many MiB of exact pages in RAM")
+    cli.add_argument("--device", default="cpu", help="Compute device: cpu, cuda, or cuda:N")
+    cli.add_argument("--attention", choices=("eager", "sdpa"), default="eager")
+    cli.add_argument("--threads", type=int, help="PyTorch CPU intra-op threads")
     cli.add_argument("--http-workers", type=int, choices=range(1, 9), default=4)
     cli.add_argument("--progress", action="store_true")
+    cli.add_argument("--stream", action="store_true", help="Print generated text as it becomes available")
     cli.add_argument("--cache-dir", help="Explicit directory for the optional hybrid weight cache")
     cli.add_argument("--cache-mib", type=float, default=4430,
                      help="Maximum MiB of weight payload written by warm (default: 4430)")
@@ -527,19 +582,37 @@ def main():
     args = cli.parse_args()
     if args.action == "warm" and (not args.cache_dir or not math.isfinite(args.cache_mib) or args.cache_mib * 1024**2 < 1):
         cli.error("warm requires --cache-dir and a positive --cache-mib")
+    if args.action != "generate" and (args.ram_cache_mib or args.device != "cpu" or args.threads):
+        cli.error("RAM and compute options are for generate")
     if args.action == "probe" and args.cache_dir:
-        cli.error("probe is always web-only")
+        cli.error("probe does not use a hybrid cache")
+    if args.checkpoint is not None and (args.cache_dir or args.base_url != BASE_URL):
+        cli.error("--checkpoint is offline; don't combine it with an HTTP URL or a hybrid cache")
+    if args.ram_cache_mib < 0 or args.threads is not None and args.threads < 1:
+        cli.error("invalid RAM cache or thread count")
+    if not re.fullmatch(r"cpu|cuda(?::[0-9]+)?", args.device):
+        cli.error("device must be cpu, cuda or cuda:N")
     if args.max_new_tokens < 1:
         cli.error("--max-new-tokens must be positive")
     started = time.perf_counter()
     if args.action == "probe":
-        w = Weights(args.base_url, progress=args.progress)
+        w = Weights(args.base_url, progress=args.progress, checkpoint=args.checkpoint)
         data, shape, dtype = w.slice("embed_tokens.weight", args.row, 1)
         print(json.dumps(dict(row=args.row, shape=shape, dtype=dtype, sha256=hashlib.sha256(data).hexdigest())))
     else:
-        w, cfg, tokenizer, startup = load_startup(
-            args.base_url, args.http_workers, args.progress, args.overlap_startup)
         import torch
+        device = torch.device(args.device)
+        if device.type == "cuda":
+            if not torch.cuda.is_available() or device.index is not None and device.index >= torch.cuda.device_count():
+                raise ValueError(f"{device} indisponível; use CPU ou instale o PyTorch com seu backend de GPU")
+            with torch.cuda.device(device):
+                if not torch.cuda.is_bf16_supported():
+                    raise ValueError(f"{device} não oferece suporte ao BF16 exigido pelo experimento")
+                torch.cuda.reset_peak_memory_stats(device)
+        if args.threads:
+            torch.set_num_threads(args.threads)
+        w, cfg, tokenizer, startup = load_startup(
+            args.base_url, args.http_workers, args.progress, args.overlap_startup, checkpoint=args.checkpoint)
         if args.action == "warm":
             ranges = []
             with ThreadPoolExecutor(max_workers=args.http_workers) as pool, torch.inference_mode():
@@ -552,24 +625,46 @@ def main():
             return
         if args.cache_dir:
             w.local_cache = WeightCache(args.cache_dir, w)
+        if args.ram_cache_mib:
+            w.ram_cache = RamRanges(args.ram_cache_mib * 1024**2)
         tokenize_started = time.perf_counter()
         ids = tokenizer.apply_chat_template([{"role": "user", "content": args.prompt}],
                                             add_generation_prompt=True, tokenize=True,
                                             return_tensors="pt", return_dict=False)
+        ids = ids.to(device)
         startup["tokenization_s"] = time.perf_counter() - tokenize_started
-        # Keep generation inputs on CPU even though inactive parameters live on meta.
+        if args.stream:
+            from transformers import TextStreamer
+            text_streamer = TextStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True)
+        else:
+            text_streamer = None
+
         class TokenTiming:
             first = None
             calls = 0
 
             def put(self, tokens):
                 # Transformers sends the prompt first, then one token per call.
+                now = time.perf_counter()
                 if self.calls == 1:
-                    self.first = time.perf_counter()
+                    self.first = now
+                if self.calls and os.environ.get("IW_TELEMETRY"):
+                    print(json.dumps(dict(iw_event="token", generated_tokens=self.calls,
+                                          token_id=int(tokens.flatten()[0]),
+                                          ttft_s=self.first - started,
+                                          live_tokens_s=(self.calls-1)/max(now-self.first, 1e-6),
+                                          checkpoint_bytes=w.bytes_read, range_requests=w.requests,
+                                          local_checkpoint_bytes=w.local_bytes,
+                                          ram_hits=w.ram_cache.hits if w.ram_cache else 0,
+                                          peak_vram_bytes=torch.cuda.max_memory_allocated(device)
+                                              if device.type == "cuda" else 0)), file=sys.stderr, flush=True)
                 self.calls += 1
+                if text_streamer:
+                    text_streamer.put(tokens)
 
             def end(self):
-                pass
+                if text_streamer:
+                    text_streamer.end()
 
         timing = TokenTiming()
         model_started = time.perf_counter()
@@ -579,13 +674,17 @@ def main():
                                 prefetch=args.prefetch_next_layer, prefetch_depth=args.prefetch_depth,
                                 page_bytes=args.decoder_page_mib * 1024**2, head_rows=args.head_page_rows,
                                 prefetch_bytes=args.prefetch_mib * 1024**2, embedding_mode=args.embedding_mode, prefetch_auxiliary=args.prefetch_auxiliary,
-                                profile=profile)
+                                profile=profile, device=device, attention=args.attention)
             generation_started = time.perf_counter()
+            if os.environ.get("IW_TELEMETRY"):
+                print('{"iw_event":"prefill"}', file=sys.stderr, flush=True)
             if args.progress:
                 print("Gerando com leitura de pesos sob demanda…", file=sys.stderr, flush=True)
             out = model.generate(input_ids=ids, attention_mask=torch.ones_like(ids),
                                  max_new_tokens=args.max_new_tokens, do_sample=False, streamer=timing,
                                  eos_token_id=cfg.eos_token_id, pad_token_id=tokenizer.pad_token_id)
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
         elapsed = time.perf_counter() - started
         count = out.shape[1] - ids.shape[1]
         if sys.platform == "win32":
@@ -596,8 +695,15 @@ def main():
             peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
             if sys.platform != "darwin":
                 peak *= 1024
-        print(json.dumps(dict(token_ids=out[0, ids.shape[1]:].tolist(), ttft_s=timing.first-started,
-                              end_to_end_tokens_s=count/elapsed, peak_rss_bytes=peak, peak_vram_bytes=0,
+        generated = out[0, ids.shape[1]:].tolist()
+        ram = w.ram_cache
+        print(json.dumps(dict(token_ids=generated, ttft_s=timing.first-started,
+                              end_to_end_tokens_s=count/elapsed, peak_rss_bytes=peak,
+                              peak_vram_bytes=torch.cuda.max_memory_allocated(device) if device.type == "cuda" else 0,
+                              device=str(device), attention=args.attention,
+                              weight_source="disk" if w.disk else "hybrid" if args.cache_dir else "web",
+                              ram_cache_bytes=ram.resident if ram else 0,
+                              ram_hit_bytes=ram.hit_bytes if ram else 0, ram_hits=ram.hits if ram else 0,
                               checkpoint_bytes=w.bytes_read, range_requests=w.requests,
                               local_checkpoint_bytes=w.local_bytes, local_range_reads=w.local_reads,
                               local_cache_fallbacks=w.local_fallbacks,
@@ -608,12 +714,13 @@ def main():
                               model_build_s=generation_started-model_started, **startup,
                               http_setup_worker_s=w.http_setup_s, http_body_worker_s=w.http_body_s,
                               **profile)), file=sys.stderr)
-        print(tokenizer.decode(out[0, ids.shape[1]:], skip_special_tokens=True))
+        if not args.stream:
+            print(tokenizer.decode(generated, skip_special_tokens=True), flush=True)
     print(f"{w.bytes_read} checkpoint bytes in {w.requests} range reads", file=sys.stderr)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, RuntimeError, ImportError) as exc:
         sys.exit(f"internet-weight: {exc}")
