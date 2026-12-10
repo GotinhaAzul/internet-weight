@@ -50,6 +50,7 @@ def main():
             "norm.weight", "per_layer_model_projection.weight", "per_layer_projection_norm.weight"
         ))
         requests = []
+        changed_web_ranges = set()
 
         class Origin(BaseHTTPRequestHandler):
             def log_message(self, *_):
@@ -78,6 +79,8 @@ def main():
                         self.send_error(416)
                         return
                     body = shard[start:end + 1]
+                    if (lane, start, end - start + 1) in changed_web_ranges:
+                        body = bytes([body[0] ^ 2]) + body[1:]
                     self.send_response(206)
                     self.send_header("Content-Range", f"bytes {start}-{end}/{len(shard)}")
                 elif resource in {"config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja"}:
@@ -131,6 +134,49 @@ def main():
                 assert ps["checkpoint_bytes"] == stats["checkpoint_bytes"], ps
                 assert ps["range_requests"] == stats["range_requests"] - 1, ps
                 print("OK: pinned header uses one request, same model bytes and tokens:", ps["token_ids"])
+
+                cache_dir = Path(client) / "weights"
+                origin = f"http://127.0.0.1:{server.server_port}/hybrid"
+                def hybrid(action, *opts):
+                    return subprocess.run([
+                        sys.executable, str(engine_file), action, "--cache-dir", str(cache_dir),
+                        "--base-url", origin, *opts,
+                    ], cwd=client, text=True, capture_output=True, timeout=90)
+
+                warm_start = len(requests)
+                warmed = hybrid("warm", "--cache-mib", "0.025")
+                assert warmed.returncode == 0, warmed.stderr
+                ws = json.loads(warmed.stdout)
+                manifest = json.loads((cache_dir / "manifest.json").read_text())
+                assert 0 < ws["cached_bytes"] <= int(0.025 * 1024**2), ws
+                assert sum(p.stat().st_size for p in cache_dir.glob("*.bin")) == ws["cached_bytes"]
+                cached = {tuple(map(int, key.split("-"))) for key in manifest["ranges"]}
+                warm_reads = [(a, b - a + 1) for _, a, b in requests[warm_start:]]
+                assert set(warm_reads) == cached | {(0, 8), (8, header_end - 8)}
+                def hybrid_generate():
+                    t = len(requests)
+                    result = hybrid("generate", "--prompt", "hello world hello", "--max-new-tokens", "3")
+                    assert result.returncode == 0, result.stderr
+                    row = next(json.loads(line) for line in result.stderr.splitlines() if line.startswith("{"))
+                    assert row["token_ids"] == stats["token_ids"], row
+                    assert row["checkpoint_bytes"] + row["local_checkpoint_bytes"] == stats["checkpoint_bytes"], row
+                    return row, [(a, b - a + 1) for _, a, b in requests[t:]]
+
+                hs, web = hybrid_generate()
+                assert hs["local_checkpoint_bytes"] > 0 and hs["checkpoint_bytes"] > 0
+                assert not cached.intersection(web), web
+                damaged = next(iter(cached))
+                file = cache_dir / f"{damaged[0]}-{damaged[1]}.bin"
+                data = file.read_bytes()
+                file.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+                recovered, fallback_web = hybrid_generate()
+                assert recovered["local_cache_fallbacks"] > 0 and damaged in fallback_web
+                assert file.read_bytes() != data  # generate never rewrites cache files
+                changed_web_ranges.add(("hybrid", *damaged))
+                rejected = hybrid("generate", "--prompt", "hello world hello", "--max-new-tokens", "3")
+                assert rejected.returncode != 0 and not rejected.stdout
+                assert "HTTP hash does not match manifest" in rejected.stderr, rejected.stderr
+                print("OK: bounded hybrid cache, token parity and SHA-256 fallback:", hs["token_ids"])
 
                 ahead = cli("prefetch", "--prefetch-next-layer")
                 assert ahead.returncode == 0, ahead.stderr

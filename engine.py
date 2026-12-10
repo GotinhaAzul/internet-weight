@@ -1,5 +1,7 @@
 """CPU text inference with demand-paged Gemma 4 weights."""
 import argparse
+import hashlib
+import hmac
 from concurrent.futures import ThreadPoolExecutor
 from collections import deque
 from itertools import islice
@@ -13,6 +15,8 @@ from threading import Lock
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+from weight_cache import WeightCache, select_ranges
 
 REPO = "google/gemma-4-E4B-it"
 REV = "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"
@@ -33,6 +37,10 @@ class Weights:
         self.http_setup_s = 0.0
         self.http_body_s = 0.0
         self.size = None
+        self.local_cache = None
+        self.local_bytes = 0
+        self.local_reads = 0
+        self.local_fallbacks = 0
         if self.base_url == BASE_URL:
             header = self.read(0, PINNED_HEADER_BYTES)
             length = int.from_bytes(header[:8], "little")
@@ -47,6 +55,24 @@ class Weights:
         self.base = 8 + length
 
     def read(self, start, length):
+        expected = None
+        if self.local_cache is not None:
+            expected = self.local_cache.expected(start, length)
+            if expected is not None:
+                raw = self.local_cache.get(start, length)
+                if raw is not None:
+                    with self.lock:
+                        self.local_bytes += length
+                        self.local_reads += 1
+                    return raw
+                with self.lock:
+                    self.local_fallbacks += 1
+        raw = self.read_web(start, length)
+        if expected is not None and not hmac.compare_digest(hashlib.sha256(raw).hexdigest(), expected):
+            raise ValueError(f"HTTP hash does not match manifest for cache block {start}-{length}")
+        return raw
+
+    def read_web(self, start, length):
         end = start + length - 1
         # Some CDNs key the cached redirect on the URL rather than Range.
         url = f"{self.base_url}/model.safetensors?r={start}"
@@ -168,7 +194,7 @@ def load_startup(base_url, workers, progress=False, overlap=False):
 
 
 def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefetch_depth=1, page_bytes=MAX_PAGE, head_rows=8192,
-                prefetch_bytes=MAX_PREFETCH_BYTES, embedding_mode="separate", prefetch_auxiliary=False, profile=None):
+                prefetch_bytes=MAX_PREFETCH_BYTES, embedding_mode="separate", prefetch_auxiliary=False, profile=None, cache_plan=None):
     import torch
     from transformers import Gemma4ForCausalLM
 
@@ -301,6 +327,11 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
 
     model.lm_head.forward = head
 
+    if cache_plan is not None:
+        for row in range(0, config.vocab_size, head_rows):
+            start, end, *_ = weights.span("embed_tokens.weight", row, min(head_rows, config.vocab_size - row))
+            cache_plan.append((start, end))
+
     def page(group, module, entries):
         ranges = []
         layer = re.fullmatch(r"layers\.(\d+)", group)
@@ -317,6 +348,9 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                 start, members = lo, []
                 ranges.append((lo, hi, members))
             members.append((lo - start, shape, kind, entry))
+
+        if layer and cache_plan is not None:
+            cache_plan.extend((lo, hi) for lo, hi, _ in ranges)
 
         def submit(span):
             return pool.submit(fetch, *span[:2])
@@ -464,13 +498,16 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("action", choices=["probe", "generate"])
+    cli.add_argument("action", choices=["probe", "warm", "generate"])
     cli.add_argument("--row", type=int, default=2)
     cli.add_argument("--prompt", default="Quanto é dois mais dois?")
     cli.add_argument("--max-new-tokens", type=int, default=1)
     cli.add_argument("--base-url", default=BASE_URL, help="Static HTTP directory for the same checkpoint")
     cli.add_argument("--http-workers", type=int, choices=range(1, 9), default=4)
     cli.add_argument("--progress", action="store_true")
+    cli.add_argument("--cache-dir", help="Explicit directory for the optional hybrid weight cache")
+    cli.add_argument("--cache-mib", type=float, default=4430,
+                     help="Maximum MiB of weight payload written by warm (default: 4430)")
     cli.add_argument("--prefetch-next-layer", action="store_true",
                      help="Read upcoming decoder weights within a bounded lookahead")
     cli.add_argument("--prefetch-depth", type=int, choices=range(1, 7), default=1,
@@ -488,11 +525,14 @@ def main():
     cli.add_argument("--prefetch-auxiliary", action="store_true",
                      help="Read auxiliary text weights alongside embeddings, within the prefetch budget")
     args = cli.parse_args()
+    if args.action == "warm" and (not args.cache_dir or not math.isfinite(args.cache_mib) or args.cache_mib * 1024**2 < 1):
+        cli.error("warm requires --cache-dir and a positive --cache-mib")
+    if args.action == "probe" and args.cache_dir:
+        cli.error("probe is always web-only")
     if args.max_new_tokens < 1:
         cli.error("--max-new-tokens must be positive")
     started = time.perf_counter()
     if args.action == "probe":
-        import hashlib
         w = Weights(args.base_url, progress=args.progress)
         data, shape, dtype = w.slice("embed_tokens.weight", args.row, 1)
         print(json.dumps(dict(row=args.row, shape=shape, dtype=dtype, sha256=hashlib.sha256(data).hexdigest())))
@@ -500,6 +540,18 @@ def main():
         w, cfg, tokenizer, startup = load_startup(
             args.base_url, args.http_workers, args.progress, args.overlap_startup)
         import torch
+        if args.action == "warm":
+            ranges = []
+            with ThreadPoolExecutor(max_workers=args.http_workers) as pool, torch.inference_mode():
+                build_model(cfg.text_config, w, page_bytes=args.decoder_page_mib * 1024**2,
+                            head_rows=args.head_page_rows, cache_plan=ranges)
+                selected = select_ranges(ranges, int(args.cache_mib * 1024**2))
+                cache = WeightCache(args.cache_dir, w, create=True)
+                result = cache.prepare(selected, w.read_web, pool, args.http_workers)
+            print(json.dumps(dict(cache_mib=args.cache_mib, **result)), flush=True)
+            return
+        if args.cache_dir:
+            w.local_cache = WeightCache(args.cache_dir, w)
         tokenize_started = time.perf_counter()
         ids = tokenizer.apply_chat_template([{"role": "user", "content": args.prompt}],
                                             add_generation_prompt=True, tokenize=True,
@@ -547,6 +599,8 @@ def main():
         print(json.dumps(dict(token_ids=out[0, ids.shape[1]:].tolist(), ttft_s=timing.first-started,
                               end_to_end_tokens_s=count/elapsed, peak_rss_bytes=peak, peak_vram_bytes=0,
                               checkpoint_bytes=w.bytes_read, range_requests=w.requests,
+                              local_checkpoint_bytes=w.local_bytes, local_range_reads=w.local_reads,
+                              local_cache_fallbacks=w.local_fallbacks,
                               prefetch=args.prefetch_next_layer, prefetch_depth=args.prefetch_depth, decoder_page_mib=args.decoder_page_mib,
                               head_page_rows=args.head_page_rows, prefetch_mib=args.prefetch_mib,
                               overlap_startup=args.overlap_startup, embedding_mode=args.embedding_mode,

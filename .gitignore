@@ -4,3 +4,5 @@ models/
 .tmp/
 .venv/
 __pycache__/
+
+.weights-cache/

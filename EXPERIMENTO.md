@@ -56,3 +56,23 @@ OMP_NUM_THREADS=4 python engine.py generate --http-workers 8 --prefetch-next-lay
 A profundidade controla o número máximo de blocos na fila antecipada, com teto padrão de 640 MiB para os pesos dessa fila. O perfil com profundidade 4, teto de 640 MiB, páginas de 128 MiB e 8.192 linhas na projeção final consumiu 1,28 GiB de RAM no pico e produziu o mesmo primeiro token. O limite de página controla a junção de intervalos contíguos do decoder. Veja os resultados, o consumo de RAM medido e a comparação entre amostras de rede em [MEDICOES.md](MEDICOES.md).
 
 `--prefetch-auxiliary` lê os pesos auxiliares contíguos enquanto busca os embeddings e usa o mesmo pool HTTP. A etapa reserva até 64 MiB dentro do teto conjunto do prefetch. No teste oficial, os três pesos já estavam disponíveis quando o modelo os usou.
+
+## Modo híbrido BF16: cerca de metade local
+
+O modo web continua padrão. Para instalar **só uma parte dos pesos usados na geração de texto**, use a mesma divisão de páginas na preparação e na geração:
+
+```sh
+pages=(--http-workers 8 --decoder-page-mib 192 --head-page-rows 16384 --overlap-startup)
+python engine.py warm --cache-dir .weights-cache --cache-mib 4430 "${pages[@]}" --progress
+OMP_NUM_THREADS=4 python engine.py generate --cache-dir .weights-cache "${pages[@]}" \
+  --prefetch-next-layer --prefetch-depth 6 --prefetch-mib 1152 --embedding-mode merged \
+  --prefetch-auxiliary --progress
+```
+
+O orçamento é um **teto** de aproximadamente 4,65 GB. A engine escolhe páginas inteiras, dando prioridade à projeção de saída e depois a páginas do decoder, sem baixar o checkpoint completo. A proporção é relativa aos ~9,29 GB de pesos lidos no teste de texto BF16, não ao arquivo multimodal inteiro. O manifesto associa cada intervalo ao SHA-256 calculado quando foi recebido da revisão HTTP configurada. A leitura local valida o bloco no momento de uso, sem varrer o cache inteiro na inicialização. Um bloco cadastrado mas faltante ou corrompido volta à web e precisa bater com o hash registrado; gerar não regrava o cache. Intervalos que nunca foram baixados vêm da origem pinada por HTTPS. O manifesto local não é uma assinatura independente da origem. Use uma nova pasta para outro orçamento ou divisão de páginas.
+
+Em stderr, `checkpoint_bytes` e `range_requests` contam apenas a origem web. `local_checkpoint_bytes`, `local_range_reads` e `local_cache_fallbacks` mostram o lado local.
+
+### Teste oficial
+
+Na VM de teste, o preparo instalou **4.530.278.944 bytes** em 41 blocos (teto de 4.329 MiB devido ao espaço disponível). A primeira geração leu esses mesmos blocos localmente com SHA-256 e buscou os **4.759.177.228 bytes** restantes via 59 pedidos HTTP. O primeiro token saiu em **155,34 s** e foi `Do` (ID `6294`), o mesmo do modo 100% web. Não houve fallback de blocos locais nessa rodada. A economia de tráfego de checkpoint naquela geração, após o preparo, foi de **48,77%**; não inclui tokenizer/configuração. O tempo do preparo é separado, e o cache da VM estava em um sistema de arquivos temporário em RAM, não no SSD do desktop. Veja os [dados brutos](benchmarks/bf16-hybrid.json).
