@@ -281,11 +281,16 @@ def main():
         import torch
         from transformers import AutoConfig, AutoTokenizer
         with TemporaryDirectory() as tmp:
-            for filename in ("config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja"):
+            def download_metadata(filename):
+                destination = Path(tmp, filename)
                 with urlopen(f"{w.base_url}/{filename}", timeout=90) as response:
-                    Path(tmp, filename).write_bytes(response.read(64 * 1024**2 + 1))
-                if Path(tmp, filename).stat().st_size > 64 * 1024**2:
+                    destination.write_bytes(response.read(64 * 1024**2 + 1))
+                if destination.stat().st_size > 64 * 1024**2:
                     raise ValueError(f"Metadata file too large: {filename}")
+
+            files = ("config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja")
+            with ThreadPoolExecutor(max_workers=min(args.http_workers, len(files))) as pool:
+                list(pool.map(download_metadata, files))
             cfg = AutoConfig.from_pretrained(tmp, local_files_only=True)
             tokenizer = AutoTokenizer.from_pretrained(tmp, local_files_only=True)
         ids = tokenizer.apply_chat_template([{"role": "user", "content": args.prompt}],
