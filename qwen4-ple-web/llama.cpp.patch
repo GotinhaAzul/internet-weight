@@ -1,0 +1,614 @@
+diff --git a/common/arg.cpp b/common/arg.cpp
+index 09650bf..fa8a6fb 100644
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -3051,7 +3051,8 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+     add_opt(common_arg(
+         {"--ple", "--shard"}, "FNAME,...",
+         "extra GGUF shards for the model, comma separated; may be given more than once\n"
+-        "paths may live anywhere, including on different drives; --ple is an alias for --shard",
++        "paths may live anywhere, including on different drives; --ple is an alias for --shard\n"
++        "with LLAMA_PLE_WEB, a Qwen4 BF16 PLE-only shard may be an HTTPS URL",
+         [](common_params & params, const std::string & value) {
+             for (const auto & item : parse_csv_row(value)) {
+                 params.model.shards.push_back(item);
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 426c487..57422a1 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -34,6 +34,7 @@ set(LLAMA_CORE_SOURCES
+     llama-memory-hybrid-idx.cpp
+     llama-memory-recurrent.cpp
+     llama-mmap.cpp
++    llama-ple-web.cpp
+     llama-model-loader.cpp
+     llama-model-saver.cpp
+     llama-model.cpp
+@@ -71,6 +72,13 @@ target_compile_features   (llama PRIVATE cxx_std_17) # don't bump
+ 
+ find_package(Threads REQUIRED)
+ target_link_libraries(llama PUBLIC ggml PRIVATE Threads::Threads)
++option(LLAMA_PLE_WEB "Read the Qwen4 BF16 PLE GGUF over HTTP ranges" OFF)
++if (LLAMA_PLE_WEB)
++    find_package(CURL 7.85 REQUIRED)
++    target_link_libraries(llama PRIVATE CURL::libcurl)
++    target_compile_definitions(llama PRIVATE LLAMA_PLE_WEB)
++endif()
++
+ 
+ if (BUILD_SHARED_LIBS)
+     set_target_properties(llama PROPERTIES POSITION_INDEPENDENT_CODE ON)
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index c4032da..5168dca 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -1890,7 +1890,13 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+         //const auto t_start_us = ggml_time_us();
+ 
+         // FIXME this call causes a crash if any model inputs were not used in the graph and were therefore not allocated
+-        res->set_inputs(&ubatch);
++        try {
++            res->set_inputs(&ubatch);
++        } catch (const std::exception & e) {
++            LLAMA_LOG_ERROR("%s: error preparing graph inputs: %s\n", __func__, e.what());
++            ret = GGML_STATUS_FAILED;
++            return nullptr;
++        }
+ 
+         //LLAMA_LOG_INFO("graph set inputs time: %.3f ms\n", (ggml_time_us() - t_start_us)/1000.0);
+     }
+diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
+index ca75d58..fa98ce8 100644
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -597,7 +597,17 @@ llama_model_loader::llama_model_loader(
+             n_bytes    += ggml_nbytes(cur);
+             weights_map.emplace(tensor_name, llama_tensor_weight(files.back().get(), 0, metadata, cur));
+         }
+-        auto paths = splits;
++        std::vector<std::string> paths;
++        for (const auto & path : splits) {
++            if (path != fname && path.find("://") != std::string::npos) {
++                if (llm_arch_from_string(arch_name) != LLM_ARCH_QWEN4EXP || !ple_web_url.empty() || no_alloc) {
++                    throw std::runtime_error("PLE web: specify one remote PLE shard for a local Qwen4 model");
++                }
++                ple_web_url = path;
++            } else {
++                paths.push_back(path);
++            }
++        }
+         uint16_t n_split = 0;
+         size_t n_backbone = 1;
+         const std::string kv_split_no = llm_kv(LLM_KV_SPLIT_NO);
+@@ -647,7 +657,7 @@ llama_model_loader::llama_model_loader(
+         auto is_ple_only = [](const gguf_context * ctx) {
+             return gguf_get_n_tensors(ctx) == 1 && std::strcmp(gguf_get_tensor_name(ctx, 0), "per_layer_token_embd.weight") == 0;
+         };
+-        bool skip_shard_order_validation = false;
++        bool skip_shard_order_validation = !ple_web_url.empty();
+         for (size_t idx = n_backbone; idx < paths.size(); idx++) {
+             struct gguf_init_params probe_params = {
+                 /*.no_alloc = */ true,
+@@ -704,6 +714,9 @@ llama_model_loader::llama_model_loader(
+             } else {
+                 // an external PLE table replaces the one in the model, if any
+                 allow_override_tensor = is_ple_only(ctx_gguf.get());
++                if (allow_override_tensor && !ple_web_url.empty()) {
++                    throw std::runtime_error("PLE web: select either a local PLE shard or a remote one");
++                }
+                 const bool numbered = gguf_find_key(ctx_gguf.get(), kv_split_no.c_str()) >= 0 ||
+                     gguf_find_key(ctx_gguf.get(), llm_kv(LLM_KV_SPLIT_COUNT).c_str()) >= 0 ||
+                     gguf_find_key(ctx_gguf.get(), llm_kv(LLM_KV_SPLIT_TENSORS_COUNT).c_str()) >= 0;
+@@ -749,7 +762,8 @@ llama_model_loader::llama_model_loader(
+         if (n_split > 1 || has_extras) {
+             int declared_tensors = gguf_get_n_tensors(metadata);
+             get_key(llm_kv(LLM_KV_SPLIT_TENSORS_COUNT), declared_tensors, n_split > 1 && !has_extras);
+-            if (declared_tensors != (int) weights_map.size()) {
++            const size_t virtual_ple = !ple_web_url.empty() && n_skipped > 0 ? 1 : 0;
++            if (declared_tensors != (int) (weights_map.size() + virtual_ple)) {
+                 if (n_split > 1 && !has_extras) {
+                     throw std::runtime_error(format("corrupted model: %d tensors expected but %zu found", declared_tensors, weights_map.size()));
+                 }
+@@ -801,6 +815,17 @@ llama_model_loader::llama_model_loader(
+         llm_kv = LLM_KV(llm_arch_from_string(arch_name));
+     }
+ 
++    if (!ple_web_url.empty()) {
++        // An inline table (and its possible FP8 scale) is not a source for this run.
++        for (const char * name : {"per_layer_token_embd.weight", "per_layer_token_embd.scale"}) {
++            const auto it = weights_map.find(name);
++            if (it != weights_map.end()) {
++                n_elements -= ggml_nelements(it->second.tensor);
++                n_bytes    -= ggml_nbytes(it->second.tensor);
++                weights_map.erase(it);
++            }
++        }
++    }
+     n_kv      = gguf_get_n_kv(metadata);
+     n_tensors = weights_map.size();
+ 
+diff --git a/src/llama-model-loader.h b/src/llama-model-loader.h
+index e2db739..75ed875 100644
+--- a/src/llama-model-loader.h
++++ b/src/llama-model-loader.h
+@@ -132,6 +132,7 @@ struct llama_model_loader {
+     void * set_tensor_data_ud;
+     std::vector<ggml_context_ptr> contexts;
+ 
++    std::string ple_web_url;
+     std::string arch_name;
+     LLM_KV      llm_kv    = LLM_KV(LLM_ARCH_UNKNOWN);
+ 
+diff --git a/src/llama-model.h b/src/llama-model.h
+index 56f432f..f408a62 100644
+--- a/src/llama-model.h
++++ b/src/llama-model.h
+@@ -17,6 +17,7 @@
+ struct llama_cparams;
+ struct llama_ubatch;
+ struct llama_model_loader;
++class llama_ple_web;
+ struct llama_model;
+ 
+ // available models
+@@ -912,6 +913,7 @@ struct llama_model {
+     struct ggml_tensor * altup_unembd_proj    = nullptr;
+     struct ggml_tensor * per_layer_tok_embd   = nullptr;
+     struct ggml_tensor * per_layer_tok_embd_s = nullptr; // optional scalar scale of an FP8 table
++    std::shared_ptr<llama_ple_web> ple_web;
+     float per_layer_tok_embd_scale            = 1.0f;    // value of per_layer_tok_embd_s, read after load
+ 
+     // limite value embeddings
+diff --git a/src/llama-ple-web.cpp b/src/llama-ple-web.cpp
+new file mode 100644
+index 0000000..3235ff3
+--- /dev/null
++++ b/src/llama-ple-web.cpp
+@@ -0,0 +1,305 @@
++#include "llama-ple-web.h"
++
++#include "ggml.h"
++#include "gguf.h"
++
++#include <algorithm>
++#include <cstring>
++#include <list>
++#include <mutex>
++#include <stdexcept>
++#include <unordered_map>
++#include <vector>
++
++#ifdef LLAMA_PLE_WEB
++#include <curl/curl.h>
++
++namespace {
++constexpr size_t header_bytes = 4096;
++constexpr size_t window = 32;
++constexpr size_t cache_bytes = 16 * 1024 * 1024;
++
++struct range_read {
++    uint64_t first;
++    size_t size;
++    std::vector<uint8_t> body;
++    std::string content_range;
++    std::string encoding;
++    std::string etag;
++    int status = 0;
++    CURLcode result = CURLE_FAILED_INIT;
++    std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> easy{nullptr, curl_easy_cleanup};
++
++    range_read(uint64_t first, size_t size) : first(first), size(size) { body.reserve(size); }
++};
++
++size_t receive_header(char * data, size_t unit, size_t n, void * opaque) {
++    auto & r = *static_cast<range_read *>(opaque);
++    const size_t len = unit * n;
++    // No C++ exception may cross a libcurl C callback.
++    try {
++        std::string line(data, len);
++        if (line.compare(0, 5, "HTTP/") == 0) {
++            const auto sp = line.find(' ');
++            r.status = sp == std::string::npos ? 0 : std::stoi(line.substr(sp + 1, 3));
++            r.content_range.clear();
++            r.encoding.clear();
++            r.etag.clear();
++            r.body.clear();
++        } else {
++            const auto colon = line.find(':');
++            if (colon != std::string::npos) {
++                std::string name = line.substr(0, colon);
++                std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) {
++                    return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
++                });
++                const auto begin = line.find_first_not_of(" \t", colon + 1);
++                const auto end = line.find_last_not_of(" \t\r\n");
++                if (begin != std::string::npos && end >= begin) {
++                    auto value = line.substr(begin, end - begin + 1);
++                    if (name == "content-range")      r.content_range = std::move(value);
++                    if (name == "content-encoding")   r.encoding = std::move(value);
++                    if (name == "etag")               r.etag = std::move(value);
++                }
++            }
++        }
++    } catch (...) {
++        return 0;
++    }
++    return len;
++}
++
++size_t receive_body(char * data, size_t unit, size_t n, void * opaque) {
++    auto & r = *static_cast<range_read *>(opaque);
++    const size_t len = unit * n;
++    // Discard redirect bodies; abort immediately if an origin ignores Range and sends 200.
++    if (r.status >= 300 && r.status < 400) {
++        return len;
++    }
++    if (r.status != 206 || len > r.size - r.body.size()) {
++        return 0;
++    }
++    try {
++        r.body.insert(r.body.end(), data, data + len);
++    } catch (...) {
++        return 0;
++    }
++    return len;
++}
++
++// Do not allow plaintext except for an explicitly local origin, useful for a local relay or test.
++bool local_http(const std::string & url) {
++    constexpr size_t port_start = sizeof("http://127.0.0.1:") - 1;
++    const auto end = url.find_first_of("/?#", port_start);
++    return url.rfind("http://127.0.0.1:", 0) == 0 && end != std::string::npos &&
++           end > port_start && end - port_start <= 5 &&
++           url.substr(port_start, end - port_start).find_first_not_of("0123456789") == std::string::npos;
++}
++} // namespace
++
++struct llama_ple_web::impl {
++    std::string url;
++    bool allow_http = false;
++    std::unique_ptr<CURLM, decltype(&curl_multi_cleanup)> multi{nullptr, curl_multi_cleanup};
++    uint64_t length = 0;
++    uint64_t data_offset = 0;
++    uint64_t num_rows = 0;
++    size_t row_width = 0;
++    std::string etag;
++    std::mutex mutex;
++    using cache_entry = std::pair<int32_t, std::vector<uint16_t>>;
++    std::list<cache_entry> cache;
++    std::unordered_map<int32_t, decltype(cache)::iterator> lookup;
++
++    explicit impl(const std::string & source) : url(source), allow_http(local_http(url)) {
++        if (url.rfind("https://", 0) != 0 && !allow_http) {
++            throw std::runtime_error("PLE web requires HTTPS (or loopback HTTP)");
++        }
++        static const CURLcode init = curl_global_init(CURL_GLOBAL_DEFAULT);
++        if (init != CURLE_OK) {
++            throw std::runtime_error("PLE web: curl_global_init failed");
++        }
++        multi.reset(curl_multi_init());
++        if (!multi) {
++            throw std::runtime_error("PLE web: curl_multi_init failed");
++        }
++        curl_multi_setopt(multi.get(), CURLMOPT_MAX_HOST_CONNECTIONS, 16L);
++        curl_multi_setopt(multi.get(), CURLMOPT_MAX_TOTAL_CONNECTIONS, 16L);
++        std::vector<range_read> reads;
++        reads.emplace_back(0, header_bytes);
++        transfer(reads);
++        const auto & header = reads.front().body;
++        ggml_context * tensors_raw = nullptr;
++        std::unique_ptr<gguf_context, decltype(&gguf_free)> gguf(
++            gguf_init_from_buffer(header.data(), header.size(), {true, &tensors_raw}), gguf_free);
++        std::unique_ptr<ggml_context, decltype(&ggml_free)> tensors(tensors_raw, ggml_free);
++        const char * name = "per_layer_token_embd.weight";
++        const ggml_tensor * table = tensors ? ggml_get_tensor(tensors.get(), name) : nullptr;
++        if (!gguf || gguf_get_n_tensors(gguf.get()) != 1 || !table ||
++            table->type != GGML_TYPE_BF16 || ggml_n_dims(table) != 2 ||
++            table->ne[0] <= 0 || table->ne[0] > 4096 || table->ne[1] <= 0 || table->ne[1] > INT32_MAX) {
++            throw std::runtime_error("PLE web: expected a standalone BF16 GGUF with per_layer_token_embd.weight");
++        }
++        data_offset = gguf_get_data_offset(gguf.get()) + gguf_get_tensor_offset(gguf.get(), 0);
++        num_rows = table->ne[1];
++        row_width = table->ne[0];
++        if (data_offset > length || num_rows > (length - data_offset) / (row_width * 2)) {
++            throw std::runtime_error("PLE web: table extends beyond the remote GGUF");
++        }
++    }
++
++    void transfer(std::vector<range_read> & reads) {
++        // Handles are removed on all exits; the multi handle retains the connection pool.
++        struct detach {
++            CURLM * multi;
++            std::vector<CURL *> handles;
++            ~detach() { for (auto * h : handles) { curl_multi_remove_handle(multi, h); } }
++        } attached{multi.get(), {}};
++        attached.handles.reserve(reads.size());
++        for (auto & r : reads) {
++            r.easy.reset(curl_easy_init());
++            auto * easy = r.easy.get();
++            if (!easy) {
++                throw std::runtime_error("PLE web: curl_easy_init failed");
++            }
++            auto opt = [easy](CURLoption key, auto value) {
++                if (curl_easy_setopt(easy, key, value) != CURLE_OK) {
++                    throw std::runtime_error("PLE web: libcurl option failed");
++                }
++            };
++            const std::string bytes = std::to_string(r.first) + "-" + std::to_string(r.first + r.size - 1);
++            opt(CURLOPT_URL, url.c_str());
++            opt(CURLOPT_RANGE, bytes.c_str());
++            opt(CURLOPT_PROTOCOLS_STR, allow_http ? "http" : "https");
++            opt(CURLOPT_REDIR_PROTOCOLS_STR, "https");
++            opt(CURLOPT_FOLLOWLOCATION, allow_http ? 0L : 1L);
++            opt(CURLOPT_MAXREDIRS, 5L);
++            opt(CURLOPT_CONNECTTIMEOUT_MS, 15000L);
++            opt(CURLOPT_TIMEOUT_MS, 45000L);
++            opt(CURLOPT_NOSIGNAL, 1L);
++            opt(CURLOPT_PIPEWAIT, 1L);
++            opt(CURLOPT_HEADERFUNCTION, receive_header);
++            opt(CURLOPT_HEADERDATA, &r);
++            opt(CURLOPT_WRITEFUNCTION, receive_body);
++            opt(CURLOPT_WRITEDATA, &r);
++            opt(CURLOPT_PRIVATE, &r);
++            if (curl_multi_add_handle(multi.get(), easy) != CURLM_OK) {
++                throw std::runtime_error("PLE web: cannot enqueue range");
++            }
++            attached.handles.push_back(easy);
++        }
++
++        int pending = 0;
++        do {
++            if (curl_multi_perform(multi.get(), &pending) != CURLM_OK ||
++                (pending && curl_multi_poll(multi.get(), nullptr, 0, 1000, nullptr) != CURLM_OK)) {
++                throw std::runtime_error("PLE web: concurrent range transfer failed");
++            }
++        } while (pending);
++
++        int msgs = 0;
++        while (auto * msg = curl_multi_info_read(multi.get(), &msgs)) {
++            if (msg->msg == CURLMSG_DONE) {
++                char * ptr = nullptr;
++                curl_easy_getinfo(msg->easy_handle, CURLINFO_PRIVATE, &ptr);
++                reinterpret_cast<range_read *>(ptr)->result = msg->data.result;
++            }
++        }
++        for (auto & r : reads) {
++            const auto prefix = "bytes " + std::to_string(r.first) + "-" + std::to_string(r.first + r.size - 1) + "/";
++            if (r.status != 206 || r.result != CURLE_OK || r.body.size() != r.size ||
++                (!r.encoding.empty() && r.encoding != "identity") || r.content_range.rfind(prefix, 0) != 0) {
++                throw std::runtime_error("PLE web: invalid range response (HTTP " + std::to_string(r.status) +
++                    ", " + curl_easy_strerror(r.result) + ", offset " + std::to_string(r.first) + ")");
++            }
++            const auto total = r.content_range.substr(prefix.size());
++            if (!length) {
++                if (total.empty() || total.size() > 19 || total.find_first_not_of("0123456789") != std::string::npos) {
++                    throw std::runtime_error("PLE web: range response has no valid object size");
++                }
++                length = std::stoull(total);
++                etag = r.etag;
++            }
++            if (total != std::to_string(length) || r.first >= length || r.size > length - r.first ||
++                (!etag.empty() && r.etag != etag)) {
++                throw std::runtime_error("PLE web: inconsistent remote object");
++            }
++        }
++    }
++
++    std::vector<uint16_t> gather(const int32_t * ids, size_t count) {
++        std::lock_guard<std::mutex> lock(mutex);
++        const size_t stride = row_width * 2;
++        std::vector<uint16_t> out(count * row_width);
++        std::unordered_map<int32_t, std::vector<size_t>> missing;
++        for (size_t i = 0; i < count; ++i) {
++            const auto id = ids[i];
++            if (id < 0 || uint64_t(id) >= num_rows) {
++                throw std::runtime_error("PLE web: row outside of table");
++            }
++            const auto it = lookup.find(id);
++            if (it == lookup.end()) {
++                missing[id].push_back(i);
++            } else {
++                cache.splice(cache.begin(), cache, it->second);
++                std::memcpy(out.data() + i * row_width, it->second->second.data(), stride);
++            }
++        }
++        std::vector<int32_t> unique;
++        unique.reserve(missing.size());
++        for (const auto & item : missing) {
++            unique.push_back(item.first);
++        }
++        std::sort(unique.begin(), unique.end());
++        for (size_t i = 0; i < unique.size();) {
++            std::vector<range_read> reads;
++            std::vector<std::pair<size_t, size_t>> spans;
++            while (i < unique.size() && reads.size() < window) {
++                const size_t start = i++;
++                while (i < unique.size() && i - start < 32 && unique[i] == unique[i-1] + 1) {
++                    ++i;
++                }
++                reads.emplace_back(data_offset + uint64_t(unique[start]) * stride, (i - start) * stride);
++                spans.emplace_back(start, i);
++            }
++            transfer(reads);
++            for (size_t j = 0; j < reads.size(); ++j) {
++                const auto [start, end] = spans[j];
++                for (size_t k = start; k < end; ++k) {
++                    const auto id = unique[k];
++                    const auto * src = reads[j].body.data() + (k - start) * stride;
++                    std::vector<uint16_t> row(row_width);
++                    for (size_t col = 0; col < row_width; ++col) {
++                        row[col] = uint16_t(src[2*col]) | uint16_t(src[2*col+1]) << 8;
++                    }
++                    for (size_t dst : missing.at(id)) {
++                        std::memcpy(out.data() + dst * row_width, row.data(), stride);
++                    }
++                    cache.emplace_front(id, std::move(row));
++                    lookup.emplace(id, cache.begin());
++                    if (cache.size() > cache_bytes / stride) {
++                        lookup.erase(cache.back().first);
++                        cache.pop_back();
++                    }
++                }
++            }
++        }
++        return out;
++    }
++};
++#else
++struct llama_ple_web::impl {
++    size_t row_width = 0;
++    uint64_t num_rows = 0;
++    explicit impl(const std::string &) {
++        throw std::runtime_error("PLE web: rebuild llama.cpp with -DLLAMA_PLE_WEB=ON");
++    }
++    std::vector<uint16_t> gather(const int32_t *, size_t) { return {}; }
++};
++#endif
++
++llama_ple_web::llama_ple_web(const std::string & url) : p(std::make_unique<impl>(url)) {}
++llama_ple_web::~llama_ple_web() = default;
++size_t llama_ple_web::width() const { return p->row_width; }
++uint64_t llama_ple_web::rows() const { return p->num_rows; }
++std::vector<uint16_t> llama_ple_web::gather(const int32_t * ids, size_t count) { return p->gather(ids, count); }
+diff --git a/src/llama-ple-web.h b/src/llama-ple-web.h
+new file mode 100644
+index 0000000..a3b0302
+--- /dev/null
++++ b/src/llama-ple-web.h
+@@ -0,0 +1,21 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <string>
++#include <vector>
++
++// One immutable, standalone BF16 GGUF table. Data is never written to disk.
++class llama_ple_web {
++public:
++    explicit llama_ple_web(const std::string & url);
++    ~llama_ple_web();
++    size_t width() const;
++    uint64_t rows() const;
++    std::vector<uint16_t> gather(const int32_t * ids, size_t count);
++
++private:
++    struct impl;
++    std::unique_ptr<impl> p;
++};
+diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
+index 29950e3..6249a18 100644
+--- a/src/models/qwen4exp.cpp
++++ b/src/models/qwen4exp.cpp
+@@ -1,5 +1,6 @@
+ #include "models.h"
+ #include "llama-impl.h"
++#include "llama-ple-web.h"
+ #include "llama-memory-hybrid-idx.h"
+ #include "llama-memory-recurrent.h"
+ 
+@@ -197,6 +198,9 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+         output = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, TENSOR_DUPLICATED);
+     }
+ 
++    if (!ml.ple_web_url.empty() && hparams.ple_n_heads == 0) {
++        throw std::runtime_error("PLE web: Qwen4 model has no n-gram embedding");
++    }
+     // flat [ple_head_dim, n_rows] gather target
+     if (hparams.ple_n_heads > 0) {
+         // the head ranges are what the gather indexes, so they set the minimum row count
+@@ -205,22 +209,31 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
+             ple_rows = std::max(ple_rows, (int64_t) hparams.ple_head_offsets[h] + hparams.ple_head_vocab_sizes[h]);
+         }
+ 
+-        // the converter pads the table; a model synthesised from metadata has no tensor to ask
+-        const std::string ple_name = tn(LLM_TENSOR_PER_LAYER_TOKEN_EMBD, "weight").str();
+-        if (const auto * ple_w = ml.get_weight(ple_name.c_str())) {
+-            if (ple_w->tensor->ne[1] < ple_rows) {
+-                throw std::runtime_error(format("%s has %" PRId64 " rows, too few for the PLE head ranges (%" PRId64 ")",
+-                                                ple_name.c_str(), ple_w->tensor->ne[1], ple_rows));
++        if (!ml.ple_web_url.empty()) {
++            ple_web = std::make_shared<llama_ple_web>(ml.ple_web_url);
++            if (ple_web->width() != hparams.ple_head_dim || ple_web->rows() < uint64_t(ple_rows)) {
++                throw std::runtime_error("PLE web: remote BF16 shape does not match this model's n-gram heads");
++            }
++            LLAMA_LOG_INFO("%s: using web PLE (%" PRIu64 " rows, %zu BF16 values per row)\n",
++                        __func__, ple_web->rows(), ple_web->width());
++        } else {
++            // the converter pads the table; a model synthesised from metadata has no tensor to ask
++            const std::string ple_name = tn(LLM_TENSOR_PER_LAYER_TOKEN_EMBD, "weight").str();
++            if (const auto * ple_w = ml.get_weight(ple_name.c_str())) {
++                if (ple_w->tensor->ne[1] < ple_rows) {
++                    throw std::runtime_error(format("%s has %" PRId64 " rows, too few for the PLE head ranges (%" PRId64 ")",
++                                                    ple_name.c_str(), ple_w->tensor->ne[1], ple_rows));
++                }
++                ple_rows = ple_w->tensor->ne[1];
+             }
+-            ple_rows = ple_w->tensor->ne[1];
+-        }
+ 
+-        per_layer_tok_embd = create_tensor(tn(LLM_TENSOR_PER_LAYER_TOKEN_EMBD, "weight"),
+-                                           { hparams.ple_head_dim, ple_rows }, TENSOR_READ_LAZY);
+-        // an FP8 table keeps its checkpoint bytes, so its per-tensor scale is applied after the gather
+-        per_layer_tok_embd_s = create_tensor(tn(LLM_TENSOR_PER_LAYER_TOKEN_EMBD, "scale"), { 1 }, TENSOR_NOT_REQUIRED);
+-        if (per_layer_tok_embd_s && per_layer_tok_embd_s->type != GGML_TYPE_F32) {
+-            throw std::runtime_error(format("%s must be F32", per_layer_tok_embd_s->name));
++            per_layer_tok_embd = create_tensor(tn(LLM_TENSOR_PER_LAYER_TOKEN_EMBD, "weight"),
++                                               { hparams.ple_head_dim, ple_rows }, TENSOR_READ_LAZY);
++            // an FP8 table keeps its checkpoint bytes, so its per-tensor scale is applied after the gather
++            per_layer_tok_embd_s = create_tensor(tn(LLM_TENSOR_PER_LAYER_TOKEN_EMBD, "scale"), { 1 }, TENSOR_NOT_REQUIRED);
++            if (per_layer_tok_embd_s && per_layer_tok_embd_s->type != GGML_TYPE_F32) {
++                throw std::runtime_error(format("%s must be F32", per_layer_tok_embd_s->name));
++            }
+         }
+     }
+ 
+@@ -1411,9 +1424,11 @@ public:
+ 
+     bool can_reuse(const llm_graph_params & params) override {
+         mctx = static_cast<const llama_memory_hybrid_idx_context *>(params.mctx)->get_attn();
+-        return rows->ne[0] == (int64_t) model.hparams.ple_n_heads * params.ubatch.n_tokens;
++        const int64_t count = (int64_t) model.hparams.ple_n_heads * params.ubatch.n_tokens;
++        return remote_rows ? remote_rows->ne[1] == count : rows->ne[0] == count;
+     }
+ 
++    ggml_tensor * remote_rows = nullptr; // F32 [head_dim, n_heads * n_tokens]
+     ggml_tensor * rows = nullptr;   // I32 [ple_n_heads * n_tokens]
+ 
+     const llama_model & model;
+@@ -1486,6 +1501,17 @@ void llm_graph_input_qwen4exp_ple::set_input(const llama_ubatch * ubatch) {
+         }
+     }
+ 
++    if (remote_rows) {
++        const auto raw = model.ple_web->gather(idx.data(), idx.size());
++        std::vector<float> values(raw.size());
++        // BF16 expands exactly into the high 16 bits of the same float32.
++        for (size_t i = 0; i < raw.size(); ++i) {
++            values[i] = ggml_bf16_to_fp32(ggml_bf16_t{raw[i]});
++        }
++        ggml_backend_tensor_set(remote_rows, values.data(), 0, values.size() * sizeof(float));
++        return;
++    }
++
+     {
+         ggml_tensor * ple = model.per_layer_tok_embd;
+ 
+@@ -1540,6 +1566,16 @@ ggml_tensor * llama_model_qwen4exp::graph::build_inp_ple(
+     // the attention cells see every ubatch regardless of the layer types
+     auto ple_inp = std::make_unique<llm_graph_input_qwen4exp_ple>(model, mctx_hyb->get_attn());
+ 
++    if (model.ple_web) {
++        auto * staged = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, hparams.ple_head_dim, n_heads * n_tokens);
++        ggml_set_input(staged);
++        ple_inp->remote_rows = staged;
++        res->add_input(std::move(ple_inp));
++        auto * emb = ggml_reshape_2d(ctx0, staged, hparams.ple_head_dim * n_heads, n_tokens);
++        cb(emb, "ple_embd", -1);
++        return emb;
++    }
++
+     ple_inp->rows = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_heads * n_tokens);
+     ggml_set_input(ple_inp->rows);
+     ggml_tensor * rows = ple_inp->rows;
