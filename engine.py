@@ -29,6 +29,21 @@ MAX_PAGE = 64 * 1024**2
 MAX_PREFETCH_BYTES = 640 * 1024**2
 
 
+LIVE = bool(os.environ.get("IW_TELEMETRY"))
+EVENT_LOCK = Lock()
+
+
+def event(kind, **fields):
+    if LIVE:
+        with EVENT_LOCK:
+            sys.stderr.write(json.dumps(dict(iw_event=kind, **fields)) + "\n")
+            sys.stderr.flush()
+
+
+def step(phase, detail=""):
+    event("phase", phase=phase, detail=detail)
+
+
 class Weights:
     def __init__(self, base_url=BASE_URL, progress=False, checkpoint=None):
         self.base_url = base_url.rstrip("/")
@@ -45,6 +60,8 @@ class Weights:
         self.local_bytes = 0
         self.local_reads = 0
         self.local_fallbacks = 0
+        self.web_inflight = self.web_received = 0
+        self.web_last_event = float("-inf")
         if self.disk is None and self.base_url == BASE_URL:
             header = self.read(0, PINNED_HEADER_BYTES)
             length = int.from_bytes(header[:8], "little")
@@ -93,7 +110,27 @@ class Weights:
             raise ValueError(f"HTTP hash does not match manifest for cache block {start}-{length}")
         return raw
 
+    def _traffic(self, *, delta=0, inflight=0, force=False):
+        with self.lock:
+            self.web_received += delta
+            self.web_inflight += inflight
+            now = time.perf_counter()
+            if force or (inflight < 0 and self.web_inflight == 0) or now - self.web_last_event >= 0.25:
+                self.web_last_event = now
+                event("io", web_received_bytes=self.web_received, web_inflight=self.web_inflight,
+                      range_requests=self.requests, local_checkpoint_bytes=self.local_bytes,
+                      ram_hits=self.ram_cache.hits if self.ram_cache else 0)
+
     def read_web(self, start, length):
+        if not LIVE:
+            return self._read_web(start, length)
+        self._traffic(inflight=1)
+        try:
+            return self._read_web(start, length)
+        finally:
+            self._traffic(inflight=-1)
+
+    def _read_web(self, start, length):
         end = start + length - 1
         # Some CDNs key the cached redirect on the URL rather than Range.
         url = f"{self.base_url}/model.safetensors?r={start}"
@@ -122,7 +159,23 @@ class Weights:
                 self.size = size
             reading_at = time.perf_counter()
             try:
-                data = bytearray(response.read(length + 1))
+                if LIVE:
+                    data = bytearray(length)
+                    view = memoryview(data)
+                    offset = 0
+                    # Keep the exact same bytes and bounds as the non-telemetry path,
+                    # but surface bytes received while a big request is still open.
+                    while offset < length:
+                        amount = response.readinto1(view[offset:min(length, offset + 1024**2)])
+                        if not amount:
+                            break
+                        offset += amount
+                        self._traffic(delta=amount)
+                    view.release()
+                    if offset != length or response.read(1):
+                        raise IOError(f"Incomplete or oversized checkpoint range {start}-{end}")
+                else:
+                    data = bytearray(response.read(length + 1))
             except (OSError, TimeoutError) as exc:
                 raise IOError(f"Cannot read checkpoint bytes {start}-{end}: {exc}") from exc
         read_at = time.perf_counter()
@@ -287,6 +340,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
 
     def embedding(key, scale):
         def forward(ids):
+            step("embeddings", key.removesuffix(".weight"))
             started = time.perf_counter()
             unique, inverse = ids.unique(return_inverse=True)
             indices = unique.tolist()
@@ -314,6 +368,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
             ids = kwargs.get("input_ids")
             if ids is None or kwargs.get("inputs_embeds") is not None or kwargs.get("per_layer_inputs") is not None:
                 return
+            step("embeddings", "tokens e projeção por camada")
             started = time.perf_counter()
             unique, inverse = ids.unique(return_inverse=True)
             jobs = embedding_ranges(weights, scales, unique.tolist(), merge=embedding_mode == "merged")
@@ -365,10 +420,13 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
         for start in range(0, rows, step * workers):
             offsets = range(start, min(rows, start + step * workers), step)
             results = iter(parallel(chunk, offsets))
-            for _ in offsets:
+            for row in offsets:
+                detail = f"Bloco {row // step + 1}/{math.ceil(rows / step)}"
+                event("phase", phase="logits_wait", detail=detail)
                 started = time.perf_counter()
                 value = next(results)
                 received = time.perf_counter()
+                event("phase", phase="head", detail=detail)
                 parts.append(torch.nn.functional.linear(hidden, place(value)))
                 profile["head_wait_s"] += received - started
                 profile["head_compute_s"] += time.perf_counter() - received
@@ -387,6 +445,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
         next_group = f"layers.{int(layer[1]) + 1}" if layer else None
         phase = "decoder" if layer else "auxiliary"
         began_compute = None
+        detail = f"Camada {int(layer[1])+1}/{config.num_hidden_layers}" if layer else group
         for lo, hi, shape, kind, entry in sorted(
             ((*weights.span(entry[3]), entry) for entry in entries), key=lambda item: item[0]
         ):
@@ -427,6 +486,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
 
         def load(*_):
             nonlocal began_compute
+            step("weights", detail)
             if prefetch and layer and prefetch_depth > 1:
                 fill(int(layer[1]))
             upcoming = pending.pop(group, None)
@@ -460,6 +520,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
                             setattr(owner, name, value)
                 if prefetch and next_group in pages:
                     fill(int(layer[1]) + 1)
+                step("layer" if layer else "aux", detail)
                 began_compute = time.perf_counter()
             except Exception:
                 release()
@@ -611,9 +672,11 @@ def main():
                 torch.cuda.reset_peak_memory_stats(device)
         if args.threads:
             torch.set_num_threads(args.threads)
+        step("metadata")
         w, cfg, tokenizer, startup = load_startup(
             args.base_url, args.http_workers, args.progress, args.overlap_startup, checkpoint=args.checkpoint)
         if args.action == "warm":
+            step("warm")
             ranges = []
             with ThreadPoolExecutor(max_workers=args.http_workers) as pool, torch.inference_mode():
                 build_model(cfg.text_config, w, page_bytes=args.decoder_page_mib * 1024**2,
@@ -627,6 +690,7 @@ def main():
             w.local_cache = WeightCache(args.cache_dir, w)
         if args.ram_cache_mib:
             w.ram_cache = RamRanges(args.ram_cache_mib * 1024**2)
+        step("tokenize")
         tokenize_started = time.perf_counter()
         ids = tokenizer.apply_chat_template([{"role": "user", "content": args.prompt}],
                                             add_generation_prompt=True, tokenize=True,
@@ -648,16 +712,15 @@ def main():
                 now = time.perf_counter()
                 if self.calls == 1:
                     self.first = now
-                if self.calls and os.environ.get("IW_TELEMETRY"):
-                    print(json.dumps(dict(iw_event="token", generated_tokens=self.calls,
-                                          token_id=int(tokens.flatten()[0]),
-                                          ttft_s=self.first - started,
-                                          live_tokens_s=(self.calls-1)/max(now-self.first, 1e-6),
-                                          checkpoint_bytes=w.bytes_read, range_requests=w.requests,
-                                          local_checkpoint_bytes=w.local_bytes,
-                                          ram_hits=w.ram_cache.hits if w.ram_cache else 0,
-                                          peak_vram_bytes=torch.cuda.max_memory_allocated(device)
-                                              if device.type == "cuda" else 0)), file=sys.stderr, flush=True)
+                if self.calls and LIVE:
+                    event("token", generated_tokens=self.calls, token_id=int(tokens.flatten()[0]),
+                          ttft_s=self.first - started,
+                          live_tokens_s=(self.calls-1)/max(now-self.first, 1e-6),
+                          checkpoint_bytes=w.bytes_read, range_requests=w.requests,
+                          local_checkpoint_bytes=w.local_bytes,
+                          ram_hits=w.ram_cache.hits if w.ram_cache else 0,
+                          peak_vram_bytes=torch.cuda.max_memory_allocated(device)
+                          if device.type == "cuda" else 0)
                 self.calls += 1
                 if text_streamer:
                     text_streamer.put(tokens)
@@ -669,6 +732,7 @@ def main():
         timing = TokenTiming()
         model_started = time.perf_counter()
         profile = {}
+        step("build")
         with ThreadPoolExecutor(max_workers=args.http_workers) as pool, torch.inference_mode():
             model = build_model(cfg.text_config, w, pool, args.http_workers,
                                 prefetch=args.prefetch_next_layer, prefetch_depth=args.prefetch_depth,
@@ -676,8 +740,7 @@ def main():
                                 prefetch_bytes=args.prefetch_mib * 1024**2, embedding_mode=args.embedding_mode, prefetch_auxiliary=args.prefetch_auxiliary,
                                 profile=profile, device=device, attention=args.attention)
             generation_started = time.perf_counter()
-            if os.environ.get("IW_TELEMETRY"):
-                print('{"iw_event":"prefill"}', file=sys.stderr, flush=True)
+            event("prefill")
             if args.progress:
                 print("Gerando com leitura de pesos sob demanda…", file=sys.stderr, flush=True)
             out = model.generate(input_ids=ids, attention_mask=torch.ones_like(ids),
