@@ -102,7 +102,7 @@ class Weights:
         return self.read(lo, hi - lo), shape, kind
 
 
-def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefetch_depth=1, page_bytes=MAX_PAGE, profile=None):
+def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefetch_depth=1, page_bytes=MAX_PAGE, head_rows=8192, profile=None):
     import torch
     from transformers import Gemma4ForCausalLM
 
@@ -111,7 +111,8 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
     if profile is None:
         profile = {}
     profile.update(decoder_wait_s=0.0, decoder_compute_s=0.0,
-                   prefetched_layers=0, prefetched_ready=0, prefetch_peak_bytes=0)
+                   prefetched_layers=0, prefetched_ready=0, prefetch_peak_bytes=0,
+                   embedding_s=0.0, head_wait_s=0.0, head_compute_s=0.0)
     pages = {}
     pending = {}
 
@@ -137,13 +138,16 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
 
     def embedding(key, scale):
         def forward(ids):
+            started = time.perf_counter()
             unique, inverse = ids.unique(return_inverse=True)
             indices = unique.tolist()
             rows = []
             for start in range(0, len(indices), workers):
                 rows.extend(parallel(lambda i: tensor(key, i, 1), indices[start:start + workers]))
             rows = torch.cat(rows)
-            return rows[inverse] * scale.to(rows.dtype)
+            result = rows[inverse] * scale.to(rows.dtype)
+            profile["embedding_s"] += time.perf_counter() - started
+            return result
         return forward
 
     for name in ("embed_tokens", "embed_tokens_per_layer"):
@@ -154,15 +158,21 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
         key = "embed_tokens.weight"
         rows = config.vocab_size
         parts = []
-        step = 8192
+        step = head_rows
 
         def chunk(i):
             return tensor(key, i, min(step, rows - i))
 
         for start in range(0, rows, step * workers):
             offsets = range(start, min(rows, start + step * workers), step)
-            for value in parallel(chunk, offsets):
+            results = iter(parallel(chunk, offsets))
+            for _ in offsets:
+                started = time.perf_counter()
+                value = next(results)
+                received = time.perf_counter()
                 parts.append(torch.nn.functional.linear(hidden, value))
+                profile["head_wait_s"] += received - started
+                profile["head_compute_s"] += time.perf_counter() - received
         return torch.cat(parts, dim=-1)
 
     model.lm_head.forward = head
@@ -283,8 +293,10 @@ def main():
                      help="Read upcoming decoder weights within a bounded lookahead")
     cli.add_argument("--prefetch-depth", type=int, choices=range(1, 5), default=1,
                      help="Maximum number of queued decoder layers when prefetch is enabled")
-    cli.add_argument("--decoder-page-mib", type=int, choices=(64, 128), default=64,
+    cli.add_argument("--decoder-page-mib", type=int, choices=(64, 128, 192), default=64,
                      help="Maximum size when merging adjacent decoder tensor reads")
+    cli.add_argument("--head-page-rows", type=int, choices=(8192, 16384), default=8192,
+                     help="Number of vocabulary rows in each output projection request")
     args = cli.parse_args()
     if args.max_new_tokens < 1:
         cli.error("--max-new-tokens must be positive")
@@ -336,7 +348,8 @@ def main():
         with ThreadPoolExecutor(max_workers=args.http_workers) as pool, torch.inference_mode():
             model = build_model(cfg.text_config, w, pool, args.http_workers,
                                 prefetch=args.prefetch_next_layer, prefetch_depth=args.prefetch_depth,
-                                page_bytes=args.decoder_page_mib * 1024**2, profile=profile)
+                                page_bytes=args.decoder_page_mib * 1024**2, head_rows=args.head_page_rows,
+                                profile=profile)
             generation_started = time.perf_counter()
             if args.progress:
                 print("Gerando com leitura de pesos sob demanda…", file=sys.stderr, flush=True)
@@ -357,7 +370,7 @@ def main():
                               end_to_end_tokens_s=count/elapsed, peak_rss_bytes=peak, peak_vram_bytes=0,
                               checkpoint_bytes=w.bytes_read, range_requests=w.requests,
                               prefetch=args.prefetch_next_layer, prefetch_depth=args.prefetch_depth, decoder_page_mib=args.decoder_page_mib,
-                              header_s=header_s,
+                              head_page_rows=args.head_page_rows, header_s=header_s,
                               metadata_and_import_s=metadata_and_import_s,
                               model_build_s=generation_started-started-header_s-metadata_and_import_s,
                               http_setup_worker_s=w.http_setup_s, http_body_worker_s=w.http_body_s,
