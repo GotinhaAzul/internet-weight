@@ -94,9 +94,19 @@ class Weights:
         return self.read(lo, hi - lo), shape, kind
 
 
-def build_model(config, weights, pool=None, workers=1):
+def build_model(config, weights, pool=None, workers=1, *, prefetch=False, profile=None):
     import torch
     from transformers import Gemma4ForCausalLM
+
+    if prefetch and pool is None:
+        raise ValueError("Prefetch requires a worker pool")
+    if profile is None:
+        profile = {}
+    profile.update(decoder_wait_s=0.0, decoder_compute_s=0.0,
+                   prefetched_layers=0, prefetched_ready=0)
+    pages = {}
+    # A single pending layer is the entire lookahead budget.
+    pending = {}
 
     def decode(raw, shape, kind, offset=0):
         dtype = {"BF16": torch.bfloat16, "F16": torch.float16, "F32": torch.float32}[kind]
@@ -150,8 +160,11 @@ def build_model(config, weights, pool=None, workers=1):
 
     model.lm_head.forward = head
 
-    def page(module, entries):
+    def page(group, module, entries):
         ranges = []
+        layer = re.fullmatch(r"layers\.(\d+)", group)
+        next_group = f"layers.{int(layer[1]) + 1}" if layer else None
+        began_compute = None
         for lo, hi, shape, kind, entry in sorted(
             ((*weights.span(entry[3]), entry) for entry in entries), key=lambda item: item[0]
         ):
@@ -163,11 +176,31 @@ def build_model(config, weights, pool=None, workers=1):
                 ranges.append((lo, hi, members))
             members.append((lo - start, shape, kind, entry))
 
+        def submit(span):
+            return pool.submit(fetch, *span[:2])
+
+        if layer:
+            pages[group] = lambda: [submit(span) for span in ranges]
+
         def load(*_):
+            nonlocal began_compute
+            upcoming = pending.pop(group, None)
+            if upcoming is not None:
+                profile["prefetched_layers"] += 1
+                if all(f.done() and f.exception() is None for f in upcoming):
+                    profile["prefetched_ready"] += 1
             try:
                 for start in range(0, len(ranges), workers):
                     window = ranges[start:start + workers]
-                    for (_, _, members), raw in zip(window, parallel(lambda span: fetch(*span[:2]), window)):
+                    if upcoming is not None:
+                        results = (f.result() for f in upcoming[start:start + workers])
+                    else:
+                        results = parallel(lambda span: fetch(*span[:2]), window)
+                    for _, _, members in window:
+                        waiting = time.perf_counter()
+                        raw = next(results)
+                        if layer:
+                            profile["decoder_wait_s"] += time.perf_counter() - waiting
                         for offset, shape, kind, (owner, name, original, key) in members:
                             value = decode(raw, shape, kind, offset)
                             if value.shape != original.shape:
@@ -175,11 +208,21 @@ def build_model(config, weights, pool=None, workers=1):
                             if isinstance(original, torch.nn.Parameter):
                                 value = torch.nn.Parameter(value, requires_grad=False)
                             setattr(owner, name, value)
+                if prefetch and next_group in pages:
+                    if pending:
+                        raise RuntimeError("Decoder prefetch exceeded its one-layer budget")
+                    pending[next_group] = pages[next_group]()
+                if layer:
+                    began_compute = time.perf_counter()
             except Exception:
                 release()
                 raise
 
         def release(*_):
+            nonlocal began_compute
+            if began_compute is not None:
+                profile["decoder_compute_s"] += time.perf_counter() - began_compute
+                began_compute = None
             for owner, name, original, _key in entries:
                 setattr(owner, name, original)
 
@@ -200,7 +243,7 @@ def build_model(config, weights, pool=None, workers=1):
             raise KeyError(f"Missing checkpoint weight: {key}")
         groups.setdefault(group, []).append((owner, name, getattr(owner, name), key))
     for group, entries in groups.items():
-        page(model.model.get_submodule(group), entries)
+        page(group, model.model.get_submodule(group), entries)
     return model
 
 
@@ -213,6 +256,8 @@ def main():
     cli.add_argument("--base-url", default=BASE_URL, help="Static HTTP directory for the same checkpoint")
     cli.add_argument("--http-workers", type=int, choices=range(1, 9), default=4)
     cli.add_argument("--progress", action="store_true")
+    cli.add_argument("--prefetch-next-layer", action="store_true",
+                     help="Read one upcoming decoder layer while computing the current layer")
     args = cli.parse_args()
     if args.max_new_tokens < 1:
         cli.error("--max-new-tokens must be positive")
@@ -253,8 +298,10 @@ def main():
                 pass
 
         timing = TokenTiming()
+        profile = {}
         with ThreadPoolExecutor(max_workers=args.http_workers) as pool, torch.inference_mode():
-            model = build_model(cfg.text_config, w, pool, args.http_workers)
+            model = build_model(cfg.text_config, w, pool, args.http_workers,
+                                prefetch=args.prefetch_next_layer, profile=profile)
             if args.progress:
                 print("Gerando com leitura de pesos sob demanda…", file=sys.stderr, flush=True)
             out = model.generate(input_ids=ids, attention_mask=torch.ones_like(ids),
@@ -272,7 +319,8 @@ def main():
                 peak *= 1024
         print(json.dumps(dict(token_ids=out[0, ids.shape[1]:].tolist(), ttft_s=timing.first-started,
                               end_to_end_tokens_s=count/elapsed, peak_rss_bytes=peak, peak_vram_bytes=0,
-                              checkpoint_bytes=w.bytes_read, range_requests=w.requests)), file=sys.stderr)
+                              checkpoint_bytes=w.bytes_read, range_requests=w.requests,
+                              prefetch=args.prefetch_next_layer, **profile)), file=sys.stderr)
         print(tokenizer.decode(out[0, ids.shape[1]:], skip_special_tokens=True))
     print(f"{w.bytes_read} checkpoint bytes in {w.requests} range reads", file=sys.stderr)
 

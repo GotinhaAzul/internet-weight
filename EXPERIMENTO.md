@@ -33,3 +33,16 @@ Esse comando é separado e precisa de RAM suficiente para o modelo local. Compar
 ## Teste de integração
 
 `python smoke_test.py` usa a CLI real e um servidor HTTP local para um Gemma 4 reduzido. Compara três tokens aos do Transformers, confirma que os contadores correspondem aos intervalos servidos e verifica que HTTP 404 e HTTP 200 fora do contrato falham sem produzir saída. Não substitui o teste do checkpoint oficial.
+
+## A/B em BF16: ler uma camada à frente
+
+Rode o mesmo prompt duas vezes, em processos novos. O primeiro comando mantém a leitura sob demanda sem prefetch. O segundo permite buscar **só a próxima camada** em paralelo com o cálculo da atual, sem alterar o checkpoint e sem cache em disco.
+
+```sh
+python engine.py generate --progress --prompt "Quanto é dois mais dois?"
+python engine.py generate --progress --prompt "Quanto é dois mais dois?" --prefetch-next-layer
+```
+
+Compare `token_ids` e `checkpoint_bytes` primeiro; devem ser iguais. Depois compare `ttft_s`, `decoder_wait_s` (tempo esperando as páginas do decoder), `decoder_compute_s` (tempo executando suas camadas) e `peak_rss_bytes`. O prefetch pode aumentar o pico de RAM porque uma camada futura convive com a atual. Ele não cobre inicialização, tokenização ou a projeção de saída, então as duas métricas do decoder não somam o TTFT. `prefetched_ready` conta camadas que já estavam completas ao serem pedidas. Repita invertendo a ordem para reduzir o efeito de um cache aquecido na CDN.
+
+O teste HTTP reduzido também roda os dois modos, verifica os mesmos IDs e os mesmos intervalos de bytes, e simula um 404 especificamente na camada buscada por antecipação.

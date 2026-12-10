@@ -42,6 +42,10 @@ def main():
         expected = ref.generate(ids, attention_mask=torch.ones_like(ids), max_new_tokens=3,
                                 do_sample=False, eos_token_id=1, pad_token_id=0)
         shard = (root / "model.safetensors").read_bytes()
+        header_end = 8 + int.from_bytes(shard[:8], "little")
+        header = json.loads(shard[8:header_end])
+        next_layer_start = header_end + min(v["data_offsets"][0] for k, v in header.items()
+                                            if k.startswith(PREFIX + "layers.1."))
         requests = []
 
         class Origin(BaseHTTPRequestHandler):
@@ -57,7 +61,9 @@ def main():
                         return
                     start, end = map(int, match.groups())
                     requests.append((lane, start, end))
-                    if lane == "unavailable" and start > 8:
+                    if (lane == "unavailable" and start > 8) or (
+                        lane == "missing-next-layer" and start == next_layer_start
+                    ):
                         self.send_error(404)
                         return
                     if lane == "no-range" and start > 8:
@@ -84,11 +90,11 @@ def main():
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                def cli(lane):
+                def cli(lane, *options):
                     return subprocess.run([
                         sys.executable, str(Path(__file__).with_name("engine.py").resolve()), "generate",
                         "--base-url", f"http://127.0.0.1:{server.server_port}/{lane}",
-                        "--prompt", "hello", "--max-new-tokens", "3",
+                        "--prompt", "hello", "--max-new-tokens", "3", *options,
                     ], cwd=client, text=True, capture_output=True, timeout=90)
 
                 good = cli("good")
@@ -103,8 +109,20 @@ def main():
                 assert not list(Path(client).glob("**/*.safetensors"))
                 print("OK: HTTP 206, local token parity, and measured ranges:", stats["token_ids"])
 
-                for lane, error in (("unavailable", "404"), ("no-range", "did not honor byte range")):
-                    bad = cli(lane)
+                ahead = cli("prefetch", "--prefetch-next-layer")
+                assert ahead.returncode == 0, ahead.stderr
+                ahead_stats = next(json.loads(line) for line in ahead.stderr.splitlines() if line.startswith("{"))
+                assert ahead_stats["prefetched_layers"] == len(stats["token_ids"]), ahead_stats
+                assert ahead_stats["token_ids"] == stats["token_ids"], ahead_stats
+                assert ahead_stats["checkpoint_bytes"] == stats["checkpoint_bytes"], ahead_stats
+                assert sorted((a, b) for lane, a, b in requests if lane == "prefetch") == sorted(good_ranges)
+                assert not list(Path(client).glob("**/*.safetensors"))
+                print("OK: prefetch preserves the tokens and exact set of HTTP reads:", ahead_stats["token_ids"])
+
+                for lane, error in (("unavailable", "404"), ("no-range", "did not honor byte range"),
+                                    ("missing-next-layer", "404")):
+                    options = ("--prefetch-next-layer",) if lane == "missing-next-layer" else ()
+                    bad = cli(lane, *options)
                     assert bad.returncode != 0 and error in bad.stderr and not bad.stdout, bad
                     assert "Traceback" not in bad.stderr, bad.stderr
                     print("OK: CLI fails clearly with", lane)
