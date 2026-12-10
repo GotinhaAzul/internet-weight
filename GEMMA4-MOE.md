@@ -92,3 +92,44 @@ fim do processo. Sem a opção, o cache padrão não muda; ao combinar com
 O limite não inclui buffers de leitura, KV, Python ou PyTorch. O perfil
 `decode-common-experts` adiciona 1 GiB para avaliar se os especialistas
 selecionados voltam a ser usados em tokens posteriores.
+
+Para medir outras entradas, passe `--prompt 'The capital of France is'`.
+Compare os mesmos prompts e o mesmo limite de saída em todos os perfis.
+`decode-common-experts-full` reserva 2,75 GiB adicionais para especialistas
+e deve ser executado só quando houver RAM acima dos dois limites somados.
+O desempenho com roteamento repetido não representa prompts diversos;
+confira os IDs gerados e a quantidade de páginas que realmente voltou a ser usada.
+
+## Resultados no checkpoint oficial (BF16, CPU)
+
+Prompt bruto `Hello`, 3 tokens de saída, todos ID 9259. Cada perfil começou
+com um processo novo. CPU AMD EPYC 9V74 na nuvem, 4 threads de cálculo, 8
+workers HTTP. Nenhum arquivo de pesos foi escrito. GiB mede RSS do
+processo; GB mede payload HTTP aceito, excluindo reenvios incompletos.
+
+| Perfil | Primeiro token | Intervalos após o primeiro | Decode tok/s | GB por intervalo de decode | Pico de RSS |
+|---|---:|---:|---:|---:|---:|
+| Sem cache* | 319,6 s | 282,6 / 160,8 s | 0,0045 | 7,65 / 7,65 | 1,64 GiB |
+| Só pesos comuns* | 295,9 s | 90,3 / 91,5 s | 0,0110 | 2,85 / 2,85 | 5,32 GiB |
+| 4,5 GiB comuns + 1 GiB especialistas | 176,6 s | 39,9 / 39,4 s | 0,0252 | 1,78 / 1,80 | 6,22 GiB |
+| 2,75 GiB comuns + 2,75 GiB especialistas (2 páginas de saída) | 241,8 s | 112,1 / 157,0 s | 0,0074 | 1,89 / 1,93 | 6,27 GiB |
+
+*Os dois perfis exploratórios se sobrepuseram na rede. Os bytes e os IDs
+são diretamente verificáveis; a diferença no tempo não isola o efeito do
+cache. A execução com cache só de comuns registrou todos os tokens e
+completou o trace, mas falhou ao formatar o resumo final no CLI. O erro
+foi corrigido antes dos perfis seguintes, que tiveram orçamento igual e
+foram iniciados em sequência.
+
+A faixa do segundo token repetiu todos os especialistas do primeiro, e o
+terceiro reutilizou 98,75% dos bytes de especialistas do segundo. É um
+teste de repetição, não uma estimativa de velocidade para conversas.
+
+O cache maior foi encerrado com SIGKILL antes do primeiro token. Com
+cache total de 5,5 GiB priorizando especialistas, oito páginas de saída
+simultâneas também fizeram o processo ser encerrado. Esse orçamento não
+inclui buffers temporários. `--moe-head-inflight 2` limita a janela de
+leitura sob demanda sem reduzir os oito workers dos especialistas.
+O prefetch da saída continua com seu próprio limite.
+
+Dados: [benchmarks/gemma4-moe-decode.json](benchmarks/gemma4-moe-decode.json).

@@ -11,7 +11,8 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Lock, Thread
+from time import sleep
 from urllib.parse import urlsplit
 from unittest.mock import patch
 
@@ -74,12 +75,16 @@ def main():
             weight_map.update(dict.fromkeys(weights, name))
         (root/"model.safetensors.index.json").write_text(json.dumps({"weight_map": weight_map}))
         requests = []
+        watched_head = set()
+        concurrency = dict(current=0, peak=0)
+        monitor = Lock()
 
         class Origin(BaseHTTPRequestHandler):
             def log_message(self, *_):
                 pass
 
             def do_GET(self):
+                watch = False
                 name = Path(urlsplit(self.path).path).name
                 if name in content:
                     match = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
@@ -91,7 +96,9 @@ def main():
                     if not 0 <= start <= end < len(raw):
                         self.send_error(416)
                         return
-                    requests.append((name, start, end))
+                    key = name, start, end
+                    requests.append(key)
+                    watch = key in watched_head
                     body = raw[start:end+1]
                     self.send_response(206)
                     self.send_header("Content-Range", f"bytes {start}-{end}/{len(raw)}")
@@ -102,8 +109,19 @@ def main():
                     self.send_error(404)
                     return
                 self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                if watch:
+                    with monitor:
+                        concurrency["current"] += 1
+                        concurrency["peak"] = max(concurrency["peak"], concurrency["current"])
+                try:
+                    self.end_headers()
+                    if watch:
+                        sleep(.04)  # Allow outstanding HTTP requests to overlap in the fixture.
+                    self.wfile.write(body)
+                finally:
+                    if watch:
+                        with monitor:
+                            concurrency["current"] -= 1
 
         server = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Origin))
         thread = Thread(target=server.serve_forever, daemon=True)
@@ -195,6 +213,24 @@ def main():
         assert all(torch.equal(a, b) for a, b in zip(actual.scores, expected.scores)), "MoE logits differ"
         assert weights.common_ram_cache.hit_bytes > 0
         print("Reference: cached and resident Transformers logits match bit-for-bit.")
+
+        for row in range(0, c.vocab_size, 2):
+            lo, hi, *_ = weights.span("embed_tokens.weight", row, 2)
+            shard, start = divmod(lo, BLOCK)
+            watched_head.add((names[shard], start, start+hi-lo-1))
+        for cap in (None, 1):
+            concurrency["peak"] = 0
+            uncached = ShardedWeights(base)
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                paged = build_model(c, uncached, pool, 4, head_rows=2, head_inflight=cap)
+                value = paged.generate(**kwargs)
+            uncached.close()
+            assert all(torch.equal(a, b) for a, b in zip(value.scores, expected.scores))
+            if cap is None:
+                assert concurrency["peak"] >= 2, concurrency
+            else:
+                assert concurrency["peak"] == 1, concurrency
+        print("Head window: observed concurrent HTTP head reads without cap and exactly one with cap.")
 
         manifest = {}
         for name, data in content.items():

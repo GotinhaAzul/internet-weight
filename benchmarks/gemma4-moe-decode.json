@@ -1,0 +1,228 @@
+{
+  "model": "google/gemma-4-26B-A4B-it",
+  "revision": "4d7ae4984b7db7de8f8457170b3f1a419ee76d52",
+  "device": "Cloud CPU, AMD EPYC 9V74; 4 PyTorch threads; 8 HTTP workers",
+  "dtype": "BF16",
+  "method": "Cold processes, raw prompt Hello, 3 greedy generated tokens; first two exploratory profiles overlapped; the equal-budget priority profiles ran sequentially.",
+  "note": "The prompt generated repeated output. This is not a representative chat benchmark. HTTP payload counts accepted ranges, not retries or wire framing.",
+  "profiles": {
+    "sem-cache": {
+      "prompt_ids": [
+        [
+          9259
+        ]
+      ],
+      "output_ids": [
+        9259,
+        9259,
+        9259
+      ],
+      "output_text": "HelloHelloHello\n",
+      "ttft_s": 319.62409175900007,
+      "inter_token_s": [
+        282.59597124599986,
+        160.78606819700008
+      ],
+      "decode_tokens_s": 0.0045107826255490775,
+      "per_token_http_payload_bytes": [
+        7645204316,
+        7645066812,
+        7645066812
+      ],
+      "per_token_http_requests": [
+        535,
+        533,
+        533
+      ],
+      "distinct_http_payload_bytes": 7680883036,
+      "successful_http_payload_bytes": 22935337940,
+      "failed_http_attempts": 5,
+      "theoretical_expert_reuse_from_prior_token_bytes": [
+        2854748160,
+        2819063808
+      ],
+      "theoretical_expert_reuse_from_all_prior_tokens_bytes": [
+        2854748160,
+        2819063808
+      ],
+      "expert_compute_s": 1.2769701810013885,
+      "expert_wait_s": 443.2259996879998,
+      "decoder_forward_wall_s_including_expert_io": 445.735123497999,
+      "decoder_wait_s": 130.3420079399982,
+      "head_compute_s": 0.2442682590003642,
+      "head_wait_s": 136.00552253099977,
+      "shared_cache_payload_bytes": 0,
+      "shared_cache_hit_bytes": 0,
+      "peak_rss_bytes": 1760120832,
+      "exit_code": 0
+    },
+    "apenas-comuns": {
+      "prompt_ids": [
+        [
+          9259
+        ]
+      ],
+      "output_ids": [
+        9259,
+        9259,
+        9259
+      ],
+      "output_text": "",
+      "ttft_s": 295.856721246,
+      "inter_token_s": [
+        90.28722424600005,
+        91.46866286599993
+      ],
+      "decode_tokens_s": 0.011003770121446344,
+      "per_token_http_payload_bytes": [
+        7645204316,
+        2854748160,
+        2854748160
+      ],
+      "per_token_http_requests": [
+        535,
+        480,
+        480
+      ],
+      "distinct_http_payload_bytes": 7680883036,
+      "successful_http_payload_bytes": 13354700636,
+      "failed_http_attempts": 4,
+      "theoretical_expert_reuse_from_prior_token_bytes": [
+        2854748160,
+        2819063808
+      ],
+      "theoretical_expert_reuse_from_all_prior_tokens_bytes": [
+        2854748160,
+        2819063808
+      ],
+      "expert_compute_s": 1.3464424940013942,
+      "expert_wait_s": 352.8320122479995,
+      "decoder_forward_wall_s_including_expert_io": 355.2984769070006,
+      "decoder_wait_s": 38.563009697001235,
+      "head_compute_s": 0.34422880799979794,
+      "head_wait_s": 59.43337851099909,
+      "shared_cache_payload_bytes": 4790318652,
+      "shared_cache_hit_bytes": 9580637304,
+      "peak_rss_bytes": 5714694144,
+      "exit_code": 1,
+      "failure_after_inference": "Initial report formatting failed after the trace recorded complete; fixed in e822cfb. All three token events and complete are present."
+    },
+    "prioridade-comuns": {
+      "prompt_ids": [
+        [
+          9259
+        ]
+      ],
+      "output_ids": [
+        9259,
+        9259,
+        9259
+      ],
+      "output_text": "HelloHelloHello\n",
+      "ttft_s": 176.58028599399995,
+      "inter_token_s": [
+        39.86097988700021,
+        39.409679705000144
+      ],
+      "decode_tokens_s": 0.02523001587590967,
+      "per_token_http_payload_bytes": [
+        7645204316,
+        1784217600,
+        1796112384
+      ],
+      "per_token_http_requests": [
+        535,
+        300,
+        302
+      ],
+      "distinct_http_payload_bytes": 7680883036,
+      "successful_http_payload_bytes": 11225534300,
+      "failed_http_attempts": 0,
+      "theoretical_expert_reuse_from_prior_token_bytes": [
+        2854748160,
+        2819063808
+      ],
+      "theoretical_expert_reuse_from_all_prior_tokens_bytes": [
+        2854748160,
+        2819063808
+      ],
+      "expert_compute_s": 1.1785080859922346,
+      "expert_wait_s": 170.69378499900085,
+      "decoder_forward_wall_s_including_expert_io": 172.7837718929968,
+      "decoder_wait_s": 30.74171175900119,
+      "head_compute_s": 0.22537922699893898,
+      "head_wait_s": 31.611265969003398,
+      "shared_cache_payload_bytes": 4790318652,
+      "shared_cache_hit_bytes": 9580637304,
+      "peak_rss_bytes": 6674735104,
+      "ram_cache_bytes": 5860849212,
+      "expert_ram_cache_bytes": 1070530560,
+      "exit_code": 0
+    },
+    "prioridade-especialistas": {
+      "prompt_ids": [
+        [
+          9259
+        ]
+      ],
+      "output_ids": [
+        9259,
+        9259,
+        9259
+      ],
+      "output_text": "HelloHelloHello\n",
+      "ttft_s": 241.82543685300016,
+      "inter_token_s": [
+        112.13693544399985,
+        157.0255820110001
+      ],
+      "decode_tokens_s": 0.007430455097947919,
+      "per_token_http_payload_bytes": [
+        7645204316,
+        1891417608,
+        1927101960
+      ],
+      "per_token_http_requests": [
+        535,
+        20,
+        26
+      ],
+      "distinct_http_payload_bytes": 7680883036,
+      "successful_http_payload_bytes": 11463723884,
+      "failed_http_attempts": 0,
+      "theoretical_expert_reuse_from_prior_token_bytes": [
+        2854748160,
+        2819063808
+      ],
+      "theoretical_expert_reuse_from_all_prior_tokens_bytes": [
+        2854748160,
+        2819063808
+      ],
+      "expert_compute_s": 1.0542513079917626,
+      "expert_wait_s": 102.49162575900618,
+      "decoder_forward_wall_s_including_expert_io": 104.33514288299966,
+      "decoder_wait_s": 66.02030564799998,
+      "head_compute_s": 0.22266757900160883,
+      "head_wait_s": 317.32588150899846,
+      "shared_cache_payload_bytes": 2898901044,
+      "shared_cache_hit_bytes": 5797802088,
+      "peak_rss_bytes": 6732414976,
+      "ram_cache_bytes": 5789333556,
+      "expert_ram_cache_bytes": 2890432512,
+      "exit_code": 0
+    }
+  },
+  "aborted_larger_cache": {
+    "profile": "decode-common-experts-full",
+    "returncode": -9,
+    "observation": "Process received SIGKILL before the first token while the environment showed low available RAM. Backend could not report peak RSS."
+  },
+  "aborted_expert_priority_with_8_head_pages": {
+    "profile": "decode-expert-priority",
+    "requested_tokens": 3,
+    "started_at": "2026-12-10T14:21:06.967491+00:00",
+    "returncode": -9,
+    "metrics": null,
+    "matches_reference": false
+  }
+}

@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-COMMON = ("generate --moe --moe-http2 --raw-prompt --prompt Hello "
+COMMON = ("generate --moe --moe-http2 --raw-prompt "
           "--threads 4 --http-workers 8 --overlap-startup --prefetch-next-layer "
           "--prefetch-depth 3 --decoder-page-mib 192 --head-page-rows 16384 --progress").split()
 PIPELINE = "--moe-fast-header --moe-rolling --moe-head-prefetch-mib 768".split()
@@ -20,6 +20,9 @@ PROFILES = {
     "light-8": LIGHT,
     "decode-common": [*LIGHT, "--moe-common-cache-mib", "4608"],
     "decode-common-experts": [*LIGHT, "--moe-common-cache-mib", "4608", "--ram-cache-mib", "1024"],
+    "decode-expert-priority": [*LIGHT, "--moe-common-cache-mib", "2816", "--ram-cache-mib", "2816",
+                               "--moe-head-inflight", "2"],
+    "decode-common-experts-full": [*LIGHT, "--moe-common-cache-mib", "4608", "--ram-cache-mib", "2816"],
 }
 
 
@@ -27,6 +30,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("output", type=Path, help="must not exist; all output is benchmark data, not weights")
     p.add_argument("profiles", nargs="*", metavar="PROFILE", help=", ".join(PROFILES))
+    p.add_argument("--prompt", default="Hello", help="raw prompt, without a chat template")
     p.add_argument("--tokens", type=int, default=1, help="requested generated tokens")
     args = p.parse_intermixed_args()
     if args.tokens <= 0:
@@ -44,7 +48,7 @@ def main():
         out.mkdir()
         engine = Path(__file__).with_name("engine.py").resolve()
         cmd = [sys.executable, "-u", str(engine), *COMMON,
-               "--max-new-tokens", str(args.tokens), "--trace-jsonl", str(out/"trace.jsonl"), *PROFILES[profile]]
+               "--prompt", args.prompt, "--max-new-tokens", str(args.tokens), "--trace-jsonl", str(out/"trace.jsonl"), *PROFILES[profile]]
         (out/"command.json").write_text(json.dumps(cmd, indent=2) + "\n")
         now = dt.datetime.now(dt.timezone.utc).isoformat()
         with (out/"stdout.txt").open("wb") as stdout, (out/"stderr.log").open("wb") as stderr:
@@ -61,7 +65,7 @@ def main():
             if "token_ids" in item:
                 stats = item
         ids = stats.get("token_ids") if stats else None
-        valid = bool(ids and len(ids) == args.tokens and ids[0] == 9259)
+        valid = bool(ids and len(ids) == args.tokens and (args.prompt != "Hello" or ids[0] == 9259))
         if valid and reference is None:
             reference = ids
         result = dict(profile=profile, requested_tokens=args.tokens, started_at=now, returncode=rc,

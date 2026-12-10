@@ -284,7 +284,7 @@ def load_startup(base_url, workers, progress=False, overlap=False, checkpoint=No
 
 def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefetch_depth=1, page_bytes=MAX_PAGE, head_rows=8192,
                 prefetch_bytes=MAX_PREFETCH_BYTES, embedding_mode="separate", prefetch_auxiliary=False, profile=None, cache_plan=None,
-                device="cpu", attention="eager", moe_rolling=False, moe_head_bytes=0, head_pool=None):
+                device="cpu", attention="eager", moe_rolling=False, moe_head_bytes=0, head_pool=None, head_inflight=None):
     import torch
     from transformers import Gemma4ForCausalLM
 
@@ -416,6 +416,7 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
 
     head_futures = {}
     head_started = False
+    head_window = min(workers, head_inflight) if head_inflight is not None else workers
     def head_chunk(i):
         return tensor("embed_tokens.weight", i, min(head_rows, config.vocab_size-i))
 
@@ -439,8 +440,9 @@ def build_model(config, weights, pool=None, workers=1, *, prefetch=False, prefet
         step = head_rows
         profile["moe_head_prefetch_ready"] = sum(f.done() and f.exception() is None for f in head_futures.values())
 
-        for start in range(0, rows, step * workers):
-            offsets = range(start, min(rows, start + step * workers), step)
+        profile["head_max_load_window"] = min(head_window, math.ceil(rows / step))
+        for start in range(0, rows, step * head_window):
+            offsets = range(start, min(rows, start + step * head_window), step)
             if head_futures:
                 batch_futures = [head_futures.pop(i, None) or pool.submit(head_chunk, i) for i in offsets]
                 results = (item.result() for item in batch_futures)
@@ -738,6 +740,8 @@ def main():
     cli.add_argument("--moe-rolling", action="store_true", help="Pipeline selected expert reads across worker waves")
     cli.add_argument("--moe-head-prefetch-mib", type=int, choices=(0, 384, 768, 1152), default=0,
                      help="Optional bounded output-projection lookahead in host RAM")
+    cli.add_argument("--moe-head-inflight", type=int, choices=range(1, 17),
+                     help="Limit demand-read output-projection pages (lookahead has a separate budget)")
     cli.add_argument("--trace-jsonl", help="MoE: new file for raw HTTP and routing records")
     cli.add_argument("--raw-prompt", action="store_true", help="Tokenize text directly without a chat template")
     cli.add_argument("--checkpoint", type=Path, help="Read model.safetensors and metadata from this directory (offline)")
@@ -775,7 +779,7 @@ def main():
             cli.error("MoE currently supports web reads and the optional RAM cache only")
         if args.base_url == BASE_URL:
             args.base_url = MOE_BASE
-    elif args.trace_jsonl or args.moe_http2 or args.moe_fast_header or args.moe_rolling or args.moe_head_prefetch_mib or args.moe_common_cache_mib:
+    elif args.trace_jsonl or args.moe_http2 or args.moe_fast_header or args.moe_rolling or args.moe_head_prefetch_mib or args.moe_common_cache_mib or args.moe_head_inflight:
         cli.error("MoE paging options require --moe")
     if args.moe_fast_header and args.base_url != MOE_BASE:
         cli.error("--moe-fast-header requires the pinned official checkpoint")
@@ -793,8 +797,8 @@ def main():
         cli.error("device must be cpu, cuda or cuda:N")
     if args.max_new_tokens < 1:
         cli.error("--max-new-tokens must be positive")
-    if args.moe_common_cache_mib and args.action != "generate":
-        cli.error("--moe-common-cache-mib requires generate")
+    if (args.moe_common_cache_mib or args.moe_head_inflight) and args.action != "generate":
+        cli.error("MoE RAM and output-projection options require generate")
     started = time.perf_counter()
     if args.action == "probe":
         w = (ShardedWeights(args.base_url, trace=args.trace_jsonl, telemetry=event if LIVE else None, http2=args.moe_http2, fast_header=args.moe_fast_header)
@@ -906,7 +910,8 @@ def main():
                                 page_bytes=args.decoder_page_mib * 1024**2, head_rows=args.head_page_rows,
                                 prefetch_bytes=args.prefetch_mib * 1024**2, embedding_mode=args.embedding_mode, prefetch_auxiliary=args.prefetch_auxiliary,
                                 profile=profile, device=device, attention=args.attention, moe_rolling=args.moe_rolling,
-                                moe_head_bytes=args.moe_head_prefetch_mib*1024**2, head_pool=head_pool)
+                                moe_head_bytes=args.moe_head_prefetch_mib*1024**2, head_pool=head_pool,
+                                head_inflight=args.moe_head_inflight)
             generation_started = time.perf_counter()
             event("prefill")
             if args.progress:
