@@ -6,11 +6,15 @@ Medição preliminar com oito intervalos da tabela de embeddings, repetidos na m
 
 | MiB por intervalo | Workers | MiB úteis | Tempo (s) | MiB/s |
 | ---: | ---: | ---: | ---: | ---: |
+| 4 | 1 | 32 | 120,50 | 0,27 |
 | 4 | 4 | 32 | 38,83 | 0,82 |
 | 4 | 8 | 32 | 11,20 | 2,86 |
 | 16 | 1 | 128 | 112,91 | 1,13 |
 | 16 | 4 | 128 | 61,88 | 2,07 |
 | 16 | 8 | 128 | 11,38 | 11,25 |
+| 40 | 8 | 320 | 15,93 | 20,09 |
+| 40 | 4 | 320 | 30,57 | 10,47 |
+| 40 | 8 | 320 | 29,56 | 10,82 |
 
 O cabeçalho safetensors (281.048 bytes) levou 20,49 e 26,16 s em duas execuções. Para intervalos de 4 MiB com oito workers, a soma dos tempos até a resposta foi 86,46 s e a soma das leituras do corpo foi 2,13 s. Como os workers rodam em paralelo e intermediários podem aguardar dados antes de enviar os cabeçalhos, esses tempos descrevem a observação do cliente.
 
@@ -21,3 +25,9 @@ OMP_NUM_THREADS=4 python engine.py generate --http-workers 8 --prefetch-next-lay
 ```
 
 O teste HTTP reduzido manteve os IDs `[4, 4, 4]`, os intervalos e os casos de erro do baseline após a alteração de instrumentação. A execução oficial entrou na geração. Ainda falta medir primeiro token e equivalência oficial, comparar as fases com uma amostra representativa de tráfego HTTP e repetir os testes. As medições parciais ainda não estabelecem um platô.
+
+## Inicialização
+
+Medição dos mesmos quatro arquivos auxiliares, em ordem serial, paralela, paralela, serial. Os tempos foram 47,45 s, 11,61 s, 31,30 s e 47,02 s. A engine passou a buscar esses arquivos concorrentemente, respeitando `--http-workers`. O teste HTTP reduzido voltou a confirmar os mesmos três IDs, os mesmos intervalos de pesos e os erros esperados.
+
+A variação das duas medições de 40 MiB com oito workers foi de 10,82 a 20,09 MiB/s. Isso ainda impede estimar um único limite de banda para a VM.
