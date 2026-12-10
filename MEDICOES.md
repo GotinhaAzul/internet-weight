@@ -46,3 +46,9 @@ A profundidade 4 reduziu o tempo de parede da amostra em 35,6% e aumentou o pico
 ```sh
 OMP_NUM_THREADS=4 python engine.py generate --http-workers 8 --prefetch-next-layer --prefetch-depth 4 --progress
 ```
+
+## Páginas maiores e reutilização de conexões
+
+A mesma amostra de seis blocos, com profundidade 4 e junção de intervalos adjacentes até 128 MiB, leu 1.143.108.620 bytes em 46,23 s. A espera do decoder foi 46,09 s, o cálculo levou 0,099 s e o pico de RSS foi 1.283.792.896 bytes. O pico da fila foi 584.662.022 bytes. Da inicialização ao fim do bloco 5, o contador passou de 48 para 37 requisições. A janela de seis blocos atingiu 23,58 MiB/s, uma redução adicional de 33,5% no tempo de parede ante o ensaio de 64 MiB com a mesma profundidade. A comparação é preliminar e inclui variação temporal da origem.
+
+Em oito intervalos de 4 MiB, com oito workers, testamos `urllib`, cliente persistente HTTP/2, HTTP/2 reaproveitado e `urllib`, nessa ordem. Os tempos foram 14,34 s, 12,10 s, 11,39 s e 11,47 s. O ganho na rodada aquecida foi pequeno demais para justificar uma dependência adicional.
