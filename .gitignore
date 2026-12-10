@@ -2,3 +2,5 @@ models/
 .hf/
 .cache/
 .tmp/
+.venv/
+__pycache__/

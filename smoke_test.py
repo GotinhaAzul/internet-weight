@@ -1,10 +1,11 @@
 """Compare generated tokens against Transformers on a tiny random Gemma 4."""
-import contextlib
-import io
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import re
 import sys
-from unittest.mock import patch
+import subprocess
+from threading import Thread
+from urllib.parse import urlsplit
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -15,7 +16,6 @@ from tokenizers.models import WordLevel
 from tokenizers.pre_tokenizers import Whitespace
 from transformers import Gemma4Config, Gemma4ForCausalLM, Gemma4TextConfig, PreTrainedTokenizerFast
 
-import engine
 from engine import PREFIX
 
 
@@ -41,31 +41,76 @@ def main():
         ids = torch.tensor([[4]])
         expected = ref.generate(ids, attention_mask=torch.ones_like(ids), max_new_tokens=3,
                                 do_sample=False, eos_token_id=1, pad_token_id=0)
-        def serve(request, timeout):
-            if isinstance(request, str):
-                return (root / request.rsplit("/", 1)[1]).open("rb")
-            match = re.fullmatch(r"bytes=(\d+)-(\d+)", request.get_header("Range"))
-            assert match
-            start, end = map(int, match.groups())
-            shard = root / "model.safetensors"
-            with shard.open("rb") as stream:
-                stream.seek(start)
-                response = io.BytesIO(stream.read(end - start + 1))
-            response.status = 206
-            response.headers = {"Content-Range": f"bytes {start}-{end}/{shard.stat().st_size}"}
-            return response
+        shard = (root / "model.safetensors").read_bytes()
+        requests = []
 
-        output = io.StringIO()
-        diagnostics = io.StringIO()
-        with patch("engine.urlopen", serve), patch.object(sys, "argv", [
-            "engine.py", "generate", "--prompt", "hello", "--max-new-tokens", "3"
-        ]), contextlib.redirect_stdout(output), contextlib.redirect_stderr(diagnostics):
-            engine.main()
-        stats = next(json.loads(line) for line in diagnostics.getvalue().splitlines() if line.startswith("{"))
-        assert stats["token_ids"] == expected[0, 1:].tolist()
-        result = output.getvalue()
-        assert result.strip() == tok.decode(expected[0, 1:], skip_special_tokens=True).strip()
-        print("Tiny Gemma generation matched:", repr(result.strip()))
+        class Origin(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                lane, _, resource = urlsplit(self.path).path.lstrip("/").partition("/")
+                if resource == "model.safetensors":
+                    match = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
+                    if not match:
+                        self.send_error(416)
+                        return
+                    start, end = map(int, match.groups())
+                    requests.append((lane, start, end))
+                    if lane == "unavailable" and start > 8:
+                        self.send_error(404)
+                        return
+                    if lane == "no-range" and start > 8:
+                        self.send_response(200)
+                        self.end_headers()
+                        return
+                    if not 0 <= start <= end < len(shard):
+                        self.send_error(416)
+                        return
+                    body = shard[start:end + 1]
+                    self.send_response(206)
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{len(shard)}")
+                elif resource in {"config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja"}:
+                    body = (root / resource).read_bytes()
+                    self.send_response(200)
+                else:
+                    self.send_error(404)
+                    return
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Origin) as server, TemporaryDirectory() as client:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                def cli(lane):
+                    return subprocess.run([
+                        sys.executable, str(Path(__file__).with_name("engine.py").resolve()), "generate",
+                        "--base-url", f"http://127.0.0.1:{server.server_port}/{lane}",
+                        "--prompt", "hello", "--max-new-tokens", "3",
+                    ], cwd=client, text=True, capture_output=True, timeout=90)
+
+                good = cli("good")
+                assert good.returncode == 0, good.stderr
+                stats = next(json.loads(line) for line in good.stderr.splitlines() if line.startswith("{"))
+                assert stats["token_ids"] == expected[0, 1:].tolist(), stats
+                assert good.stdout.strip() == tok.decode(expected[0, 1:], skip_special_tokens=True).strip()
+                good_ranges = [(a, b) for lane, a, b in requests if lane == "good"]
+                assert stats["range_requests"] == len(good_ranges)
+                assert stats["checkpoint_bytes"] == sum(b - a + 1 for a, b in good_ranges)
+                assert all((a, b) != (0, len(shard) - 1) for a, b in good_ranges)
+                assert not list(Path(client).glob("**/*.safetensors"))
+                print("OK: HTTP 206, local token parity, and measured ranges:", stats["token_ids"])
+
+                for lane, error in (("unavailable", "404"), ("no-range", "did not honor byte range")):
+                    bad = cli(lane)
+                    assert bad.returncode != 0 and error in bad.stderr and not bad.stdout, bad
+                    assert "Traceback" not in bad.stderr, bad.stderr
+                    print("OK: CLI fails clearly with", lane)
+            finally:
+                server.shutdown()
+                thread.join()
 
 
 if __name__ == "__main__":

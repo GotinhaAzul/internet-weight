@@ -1,11 +1,13 @@
 """CPU text inference with demand-paged Gemma 4 weights."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 from tempfile import TemporaryDirectory
 from pathlib import Path
 import re
 import sys
+from threading import Lock
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -13,11 +15,15 @@ from urllib.request import Request, urlopen
 REPO = "google/gemma-4-E4B-it"
 REV = "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"
 PREFIX = "model.language_model."
+BASE_URL = f"https://huggingface.co/{REPO}/resolve/{REV}"
+MAX_PAGE = 64 * 1024**2
 
 
 class Weights:
-    def __init__(self, directory=None):
-        self.path = Path(directory) / "model.safetensors" if directory else None
+    def __init__(self, base_url=BASE_URL, progress=False):
+        self.base_url = base_url.rstrip("/")
+        self.progress = progress
+        self.lock = Lock()
         self.bytes_read = 0
         self.requests = 0
         self.size = None
@@ -29,39 +35,46 @@ class Weights:
 
     def read(self, start, length):
         end = start + length - 1
-        if self.path:
-            with self.path.open("rb") as f:
-                f.seek(start)
-                data = f.read(length)
-        else:
-            url = f"https://huggingface.co/{REPO}/resolve/{REV}/model.safetensors?r={start}"
-            if start >= getattr(self, "base", 2**63):
-                url += f"-{end}"
-            req = Request(url, headers={"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"})
-            for attempt in range(3):
-                try:
-                    response = urlopen(req, timeout=40)
-                    break
-                except (URLError, TimeoutError) as exc:
-                    if attempt == 2 or (isinstance(exc, HTTPError) and exc.code not in (429, 500, 502, 503, 504)):
-                        raise IOError(f"Cannot fetch checkpoint bytes {start}-{end}: {exc}") from exc
-                    time.sleep(2 ** attempt)
-            with response:
-                match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", ""))
-                if response.status != 206 or not match or tuple(map(int, match.groups()[:2])) != (start, end):
-                    raise IOError("Server did not honor the requested byte range")
-                size = int(match[3])
+        # Some CDNs key the cached redirect on the URL rather than Range.
+        url = f"{self.base_url}/model.safetensors?r={start}"
+        if start >= getattr(self, "base", 2**63):
+            url += f"-{end}"
+        req = Request(url, headers={"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"})
+        for attempt in range(3):
+            try:
+                response = urlopen(req, timeout=40)
+                break
+            except (URLError, TimeoutError) as exc:
+                if isinstance(exc, HTTPError):
+                    exc.close()
+                if attempt == 2 or (isinstance(exc, HTTPError) and exc.code not in (429, 500, 502, 503, 504)):
+                    raise IOError(f"Cannot fetch checkpoint bytes {start}-{end}: {exc}") from exc
+                time.sleep(2 ** attempt)
+        with response:
+            match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", ""))
+            if response.status != 206 or not match or tuple(map(int, match.groups()[:2])) != (start, end):
+                raise IOError(f"Server did not honor byte range {start}-{end} (HTTP {response.status})")
+            size = int(match[3])
+            with self.lock:
                 if end >= size or self.size not in (None, size):
                     raise IOError("Inconsistent checkpoint size")
                 self.size = size
-                data = response.read(length + 1)
+            try:
+                data = bytearray(response.read(length + 1))
+            except (OSError, TimeoutError) as exc:
+                raise IOError(f"Cannot read checkpoint bytes {start}-{end}: {exc}") from exc
         if len(data) != length:
-            raise IOError("Incomplete checkpoint range")
-        self.bytes_read += length
-        self.requests += 1
+            raise IOError(f"Incomplete checkpoint range {start}-{end}")
+        with self.lock:
+            old_mib = self.bytes_read // (256 * 1024**2)
+            self.bytes_read += length
+            self.requests += 1
+            if self.progress and self.bytes_read // (256 * 1024**2) != old_mib:
+                print(f"Progresso: {self.bytes_read / 1024**2:.0f} MiB via HTTP ({self.requests} pedidos)",
+                      file=sys.stderr, flush=True)
         return data
 
-    def slice(self, name, first=None, count=None):
+    def span(self, name, first=None, count=None):
         info = self.header[PREFIX + name]
         shape = info["shape"]
         lo, hi = info["data_offsets"]
@@ -74,17 +87,30 @@ class Weights:
             stride = math.prod(shape[1:]) * width
             lo, hi = lo + first * stride, lo + (first + count) * stride
             shape = [count, *shape[1:]]
-        return self.read(self.base + lo, hi - lo), shape, info["dtype"]
+        return self.base + lo, self.base + hi, shape, info["dtype"]
+
+    def slice(self, name, first=None, count=None):
+        lo, hi, shape, kind = self.span(name, first, count)
+        return self.read(lo, hi - lo), shape, kind
 
 
-def build_model(config, weights):
+def build_model(config, weights, pool=None, workers=1):
     import torch
     from transformers import Gemma4ForCausalLM
 
-    def tensor(key, first=None, count=None):
-        raw, shape, kind = weights.slice(key, first, count)
+    def decode(raw, shape, kind, offset=0):
         dtype = {"BF16": torch.bfloat16, "F16": torch.float16, "F32": torch.float32}[kind]
-        return torch.frombuffer(bytearray(raw), dtype=dtype).reshape(shape).to(torch.bfloat16)
+        return torch.frombuffer(raw, dtype=dtype, count=math.prod(shape), offset=offset).reshape(shape).to(torch.bfloat16)
+
+    def tensor(key, first=None, count=None):
+        return decode(*weights.slice(key, first, count))
+
+    def fetch(start, end):
+        return weights.read(start, end - start)
+
+    def parallel(fn, jobs):
+        # Do not queue the whole checkpoint; only this module or head window.
+        return pool.map(fn, jobs) if pool else map(fn, jobs)
 
     config._attn_implementation = "eager"
     with torch.device('meta'):
@@ -95,7 +121,11 @@ def build_model(config, weights):
     def embedding(key, scale):
         def forward(ids):
             unique, inverse = ids.unique(return_inverse=True)
-            rows = torch.cat([tensor(key, i, 1) for i in unique.tolist()])
+            indices = unique.tolist()
+            rows = []
+            for start in range(0, len(indices), workers):
+                rows.extend(parallel(lambda i: tensor(key, i, 1), indices[start:start + workers]))
+            rows = torch.cat(rows)
             return rows[inverse] * scale.to(rows.dtype)
         return forward
 
@@ -106,21 +136,48 @@ def build_model(config, weights):
     def head(hidden):
         key = "embed_tokens.weight"
         rows = config.vocab_size
-        parts = [torch.nn.functional.linear(hidden, tensor(key, i, min(8192, rows-i)))
-                 for i in range(0, rows, 8192)]
+        parts = []
+        step = 8192
+
+        def chunk(i):
+            return tensor(key, i, min(step, rows - i))
+
+        for start in range(0, rows, step * workers):
+            offsets = range(start, min(rows, start + step * workers), step)
+            for value in parallel(chunk, offsets):
+                parts.append(torch.nn.functional.linear(hidden, value))
         return torch.cat(parts, dim=-1)
 
     model.lm_head.forward = head
 
     def page(module, entries):
+        ranges = []
+        for lo, hi, shape, kind, entry in sorted(
+            ((*weights.span(entry[3]), entry) for entry in entries), key=lambda item: item[0]
+        ):
+            if ranges and ranges[-1][1] == lo and hi - ranges[-1][0] <= MAX_PAGE:
+                start, _, members = ranges[-1]
+                ranges[-1] = start, hi, members
+            else:
+                start, members = lo, []
+                ranges.append((lo, hi, members))
+            members.append((lo - start, shape, kind, entry))
+
         def load(*_):
-            for owner, name, original, key in entries:
-                value = tensor(key)
-                if value.shape != original.shape:
-                    raise ValueError(f"Shape mismatch: {key}")
-                if isinstance(original, torch.nn.Parameter):
-                    value = torch.nn.Parameter(value, requires_grad=False)
-                setattr(owner, name, value)
+            try:
+                for start in range(0, len(ranges), workers):
+                    window = ranges[start:start + workers]
+                    for (_, _, members), raw in zip(window, parallel(lambda span: fetch(*span[:2]), window)):
+                        for offset, shape, kind, (owner, name, original, key) in members:
+                            value = decode(raw, shape, kind, offset)
+                            if value.shape != original.shape:
+                                raise ValueError(f"Shape mismatch: {key}")
+                            if isinstance(original, torch.nn.Parameter):
+                                value = torch.nn.Parameter(value, requires_grad=False)
+                            setattr(owner, name, value)
+            except Exception:
+                release()
+                raise
 
         def release(*_):
             for owner, name, original, _key in entries:
@@ -147,34 +204,37 @@ def build_model(config, weights):
     return model
 
 
-def main(reference_directory=None):
+def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("action", choices=["probe", "generate"])
     cli.add_argument("--row", type=int, default=2)
     cli.add_argument("--prompt", default="Quanto é dois mais dois?")
     cli.add_argument("--max-new-tokens", type=int, default=1)
+    cli.add_argument("--base-url", default=BASE_URL, help="Static HTTP directory for the same checkpoint")
+    cli.add_argument("--http-workers", type=int, choices=range(1, 9), default=4)
+    cli.add_argument("--progress", action="store_true")
     args = cli.parse_args()
     if args.max_new_tokens < 1:
         cli.error("--max-new-tokens must be positive")
     started = time.perf_counter()
-    w = Weights(reference_directory)
+    w = Weights(args.base_url, progress=args.progress)
     if args.action == "probe":
         import hashlib
         data, shape, dtype = w.slice("embed_tokens.weight", args.row, 1)
         print(json.dumps(dict(row=args.row, shape=shape, dtype=dtype, sha256=hashlib.sha256(data).hexdigest())))
     else:
+        if args.progress:
+            print("Cabeçalho recebido; lendo configuração e tokenizer…", file=sys.stderr, flush=True)
         import torch
         from transformers import AutoConfig, AutoTokenizer
         with TemporaryDirectory() as tmp:
-            source = reference_directory or tmp
-            if not reference_directory:
-                for filename in ("config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja"):
-                    url = f"https://huggingface.co/{REPO}/resolve/{REV}/{filename}"
-                    with urlopen(url, timeout=90) as response:
-                        Path(tmp, filename).write_bytes(response.read())
-            cfg = AutoConfig.from_pretrained(source, local_files_only=True)
-            tokenizer = AutoTokenizer.from_pretrained(source, local_files_only=True)
-        model = build_model(cfg.text_config, w)
+            for filename in ("config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja"):
+                with urlopen(f"{w.base_url}/{filename}", timeout=90) as response:
+                    Path(tmp, filename).write_bytes(response.read(64 * 1024**2 + 1))
+                if Path(tmp, filename).stat().st_size > 64 * 1024**2:
+                    raise ValueError(f"Metadata file too large: {filename}")
+            cfg = AutoConfig.from_pretrained(tmp, local_files_only=True)
+            tokenizer = AutoTokenizer.from_pretrained(tmp, local_files_only=True)
         ids = tokenizer.apply_chat_template([{"role": "user", "content": args.prompt}],
                                             add_generation_prompt=True, tokenize=True,
                                             return_tensors="pt", return_dict=False)
@@ -193,7 +253,10 @@ def main(reference_directory=None):
                 pass
 
         timing = TokenTiming()
-        with torch.inference_mode():
+        with ThreadPoolExecutor(max_workers=args.http_workers) as pool, torch.inference_mode():
+            model = build_model(cfg.text_config, w, pool, args.http_workers)
+            if args.progress:
+                print("Gerando com leitura de pesos sob demanda…", file=sys.stderr, flush=True)
             out = model.generate(input_ids=ids, attention_mask=torch.ones_like(ids),
                                  max_new_tokens=args.max_new_tokens, do_sample=False, streamer=timing,
                                  eos_token_id=cfg.eos_token_id, pad_token_id=tokenizer.pad_token_id)
@@ -208,10 +271,14 @@ def main(reference_directory=None):
             if sys.platform != "darwin":
                 peak *= 1024
         print(json.dumps(dict(token_ids=out[0, ids.shape[1]:].tolist(), ttft_s=timing.first-started,
-                              end_to_end_tokens_s=count/elapsed, peak_rss_bytes=peak)), file=sys.stderr)
+                              end_to_end_tokens_s=count/elapsed, peak_rss_bytes=peak, peak_vram_bytes=0,
+                              checkpoint_bytes=w.bytes_read, range_requests=w.requests)), file=sys.stderr)
         print(tokenizer.decode(out[0, ids.shape[1]:], skip_special_tokens=True))
     print(f"{w.bytes_read} checkpoint bytes in {w.requests} range reads", file=sys.stderr)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError, KeyError) as exc:
+        sys.exit(f"internet-weight: {exc}")
