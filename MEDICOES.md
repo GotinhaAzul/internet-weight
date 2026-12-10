@@ -116,3 +116,23 @@ As fases acima são parciais. Há tempo adicional fora desses medidores, incluin
 ```sh
 OMP_NUM_THREADS=4 python engine.py generate --http-workers 8 --prefetch-next-layer --prefetch-depth 6 --prefetch-mib 1152 --decoder-page-mib 192 --head-page-rows 16384 --progress
 ```
+
+## Inicialização e embeddings
+
+O ensaio de inicialização usou a mesma VM, revisão oficial, quatro arquivos auxiliares e até oito workers. Em ordem A–B–B–A, o modo serial (cabeçalho seguido de metadados concorrentes) levou 44,47 e 33,83 s. Ao sobrepor cabeçalho e metadados no mesmo pool, levou 17,43 e 38,48 s. A média caiu de 39,15 para 27,95 s. A sobreposição ganhou em uma comparação e perdeu na outra.
+
+Nos embeddings, o prompt padrão usou 11 IDs únicos. Medimos apenas as leituras das duas tabelas e conferimos o SHA-256 de cada linha. As duas repetições de cada variante ocorreram em ordem direta e inversa.
+
+| Agendamento | Tempo de parede (s) | Requisições | Bytes |
+| --- | ---: | ---: | ---: |
+| Uma tabela por vez | 70,86 / 67,21 | 22 | 292.864 |
+| Fila compartilhada | 48,74 / 56,55 | 22 | 292.864 |
+| Fila compartilhada e junção de intervalos | 48,49 / 38,06 | 18 | 292.864 |
+
+O tempo médio caiu de 69,04 para 43,27 s. Para esse prompt as linhas agrupadas eram contíguas e os hashes e bytes ficaram iguais. Em outros prompts o agrupamento permite lacunas de até 32 KiB e limita cada intervalo mesclado a 128 KiB, com no máximo oito leituras pendentes no perfil testado. Na melhor repetição, a soma por worker do tempo até a resposta foi 226,66 s e a leitura dos corpos somou 0,043 s. O custo observável dessa etapa concentra-se na espera pelo começo da resposta, incluindo CDN e intermediários.
+
+```sh
+python bench_startup.py
+```
+
+O teste HTTP reduzido com prompt contendo IDs adjacentes e repetidos passou com a mesma saída da referência local, duas requisições a menos e o mesmo total de bytes. O ensaio oficial usa `--overlap-startup --embedding-mode merged` no perfil mais rápido anterior, com as mesmas opções de decoder e projeção.
