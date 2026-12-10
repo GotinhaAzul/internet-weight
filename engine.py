@@ -44,7 +44,7 @@ class Weights:
                     break
                 except (URLError, TimeoutError) as exc:
                     if attempt == 2 or (isinstance(exc, HTTPError) and exc.code not in (429, 500, 502, 503, 504)):
-                        raise
+                        raise IOError(f"Cannot fetch checkpoint bytes {start}-{end}: {exc}") from exc
                     time.sleep(2 ** attempt)
             with response:
                 match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", ""))
@@ -79,7 +79,6 @@ class Weights:
 
 def build_model(config, weights):
     import torch
-    from accelerate import init_empty_weights
     from transformers import Gemma4ForCausalLM
 
     def tensor(key, first=None, count=None):
@@ -88,8 +87,9 @@ def build_model(config, weights):
         return torch.frombuffer(bytearray(raw), dtype=dtype).reshape(shape).to(torch.bfloat16)
 
     config._attn_implementation = "eager"
-    with init_empty_weights(include_buffers=False):
+    with torch.device('meta'):
         model = Gemma4ForCausalLM(config)
+    model.model.rotary_emb = type(model.model.rotary_emb)(config)
     model.eval()
 
     def embedding(key, scale):
@@ -101,7 +101,7 @@ def build_model(config, weights):
 
     for name in ("embed_tokens", "embed_tokens_per_layer"):
         module = getattr(model.model, name)
-        module.forward = embedding(name + ".weight", module.embed_scale)
+        module.forward = embedding(name + ".weight", torch.tensor(module.scalar_embed_scale))
 
     def head(hidden):
         key = "embed_tokens.weight"
@@ -136,6 +136,9 @@ def build_model(config, weights):
         path, name = key.rsplit(".", 1)
         owner = model.model.get_submodule(path)
         group = ".".join(path.split(".")[:2]) if path.startswith("layers.") else path
+        if path.startswith("layers.") and path.endswith((".self_attn.k_norm", ".self_attn.k_proj", ".self_attn.v_proj")):
+            if model.model.get_submodule(group).self_attn.is_kv_shared_layer:
+                continue
         if PREFIX + key not in weights.header:
             raise KeyError(f"Missing checkpoint weight: {key}")
         groups.setdefault(group, []).append((owner, name, getattr(owner, name), key))
@@ -153,6 +156,7 @@ def main(reference_directory=None):
     args = cli.parse_args()
     if args.max_new_tokens < 1:
         cli.error("--max-new-tokens must be positive")
+    started = time.perf_counter()
     w = Weights(reference_directory)
     if args.action == "probe":
         import hashlib
@@ -175,10 +179,36 @@ def main(reference_directory=None):
                                             add_generation_prompt=True, tokenize=True,
                                             return_tensors="pt", return_dict=False)
         # Keep generation inputs on CPU even though inactive parameters live on meta.
+        class TokenTiming:
+            first = None
+            calls = 0
+
+            def put(self, tokens):
+                # Transformers sends the prompt first, then one token per call.
+                if self.calls == 1:
+                    self.first = time.perf_counter()
+                self.calls += 1
+
+            def end(self):
+                pass
+
+        timing = TokenTiming()
         with torch.inference_mode():
             out = model.generate(input_ids=ids, attention_mask=torch.ones_like(ids),
-                                 max_new_tokens=args.max_new_tokens, do_sample=False,
+                                 max_new_tokens=args.max_new_tokens, do_sample=False, streamer=timing,
                                  eos_token_id=cfg.eos_token_id, pad_token_id=tokenizer.pad_token_id)
+        elapsed = time.perf_counter() - started
+        count = out.shape[1] - ids.shape[1]
+        if sys.platform == "win32":
+            import psutil
+            peak = psutil.Process().memory_info().peak_wset
+        else:
+            import resource
+            peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            if sys.platform != "darwin":
+                peak *= 1024
+        print(json.dumps(dict(token_ids=out[0, ids.shape[1]:].tolist(), ttft_s=timing.first-started,
+                              end_to_end_tokens_s=count/elapsed, peak_rss_bytes=peak)), file=sys.stderr)
         print(tokenizer.decode(out[0, ids.shape[1]:], skip_special_tokens=True))
     print(f"{w.bytes_read} checkpoint bytes in {w.requests} range reads", file=sys.stderr)
 
