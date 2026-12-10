@@ -1,0 +1,4 @@
+models/
+.hf/
+.cache/
+.tmp/
