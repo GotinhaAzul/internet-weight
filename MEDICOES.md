@@ -60,3 +60,14 @@ Primeira geração completa confirmada no endpoint oficial. Prompt padrão `Quan
 O decoder esperou 736,78 s por dados e calculou em 0,708 s. A soma por worker de tempo até a resposta foi 2974,52 s, e a soma de tempo de leitura foi 682,33 s. O cabeçalho levou 19,83 s e metadados mais importação levaram 80,71 s. Esses números mostram que o cálculo do decoder é uma parcela pequena da execução. A taxa global de aproximadamente 8,59 MiB/s ainda deixa margem ante os ensaios de intervalos maiores na mesma origem.
 
 A rodada de profundidade 4 e páginas de 128 MiB foi iniciada para comparar o mesmo token. A paridade com o checkpoint do desktop continua pendente.
+
+## Comparação ponta a ponta
+
+Mesmos prompt, revisão BF16, oito workers HTTP, quatro threads locais, uma saída greedy. As duas execuções emitiram `Do` (ID **6294**) e leram **9.289.456.172 bytes**. A comparação inclui a busca concorrente de metadados, páginas e profundidade de prefetch. A primeira rodada coincidiu parcialmente com as amostras menores.
+
+| Configuração | TTFT (s) | Token/s de ponta a ponta | Requisições | Pico RSS (bytes) | Espera do decoder (s) | Cálculo do decoder (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 camada, 64 MiB | 1031,90 | 0,000969 | 227 | 1.175.408.640 | 736,78 | 0,708 |
+| 4 camadas, 128 MiB | 538,21 | 0,001858 | 161 | 1.373.102.080 | 321,38 | 1,507 |
+
+A queda de TTFT observada foi de **47,8%**. Na segunda rodada, a fila antecipada atingiu 584.662.022 bytes, a taxa útil global foi 16,46 MiB/s e o cabeçalho mais metadados/importação consumiram 47,66 s. O decoder teve 13 camadas antecipadas prontas quando solicitadas. O cliente acumulou 2039,98 s de espera até a resposta e 754,05 s de leitura do corpo, somados por worker. Essas somas incluem sobreposição e espera de CDN/proxy. O teste comparou as duas configurações com pesos oficiais via web. A comparação com a cópia do desktop ainda está pendente.
