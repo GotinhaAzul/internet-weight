@@ -88,10 +88,31 @@ Com cálculo local nos mesmos seis blocos, páginas de até 192 MiB levaram 45,5
 
 Profundidade 4, página de até 192 MiB no decoder e 16.384 linhas (80 MiB) na projeção final. O mesmo prompt reproduziu **6294** (`Do`) e os mesmos **9.289.456.172 bytes**. A rodada levou **552,54 s** (0,001810 token/s de ponta a ponta), com 107 requisições HTTP e pico de RSS de 1.755.045.888 bytes. O decoder esperou 335,12 s e calculou em 0,988 s. Os embeddings consumiram 46,40 s, e a projeção final esperou 68,40 s e calculou em 0,952 s. Cabeçalho, metadados e importações somaram 58,28 s. A fila de pesos atingiu 584.662.022 bytes.
 
-Em relação à rodada de 128 MiB, houve 54 requisições a menos, mas o TTFT observado aumentou 14,33 s e o pico de RSS cresceu cerca de 364 MiB. A melhor rodada completa continua sendo 128 MiB no decoder com profundidade 4 e 8.192 linhas na saída. As opções maiores permanecem disponíveis para comparação sob outras condições de rede.
+Em relação à rodada de 128 MiB, houve 54 requisições a menos, mas o TTFT observado aumentou 14,33 s e o pico de RSS cresceu cerca de 364 MiB. Até a terceira rodada, a melhor configuração completa era 128 MiB no decoder com profundidade 4 e 8.192 linhas na saída. As opções maiores permanecem disponíveis para comparação sob outras condições de rede.
 
 ## Aumentar a fila dentro de um teto explícito
 
 Nos seis blocos oficiais, com página de 192 MiB, profundidade 6 e teto de 1.152 MiB, os mesmos 1.143.108.620 bytes foram processados em **24,17 s** (45,11 MiB/s). A espera somou 23,82 s e o cálculo 0,229 s. A fila atingiu 1.143.108.620 bytes e o pico de RSS foi 2.013.704.192 bytes. A fila de 640 MiB havia rodado a mesma amostra em 45,57 s, com pico de 1.465.647.104 bytes.
 
-A variação observada de 24,17 s com cálculo para 26,52 s no replay somente HTTP é compatível com saturar a origem nessa amostra. Para validar a fila maior no caminho completo, a quarta rodada mantém as páginas de 192 MiB e a projeção de 80 MiB da terceira rodada e muda somente o limite da fila e sua profundidade.
+A variação observada de 24,17 s com cálculo para 26,52 s no replay somente HTTP é compatível com saturar a origem nessa amostra. Para validar a fila maior no caminho completo, a quarta rodada manteve as páginas de 192 MiB e a projeção de 80 MiB da terceira rodada e mudou somente o limite da fila e sua profundidade.
+
+## Melhor geração completa
+
+Profundidade 6, fila limitada a 1.152 MiB, páginas de 192 MiB e projeção em 16.384 linhas. A engine produziu **6294** (`Do`) pela quarta vez, com os mesmos **9.289.456.172 bytes** em **107 requisições**. O TTFT caiu para **418,59 s** e a taxa de ponta a ponta foi **0,002389 token/s**. O pico de RSS foi **2.073.870.336 bytes** (1,93 GiB) e a fila atingiu **1.143.108.620 bytes**. A execução usou CPU, com 0 bytes de VRAM. O ganho observado foi de 59,4% contra a primeira rodada e 24,2% contra a terceira. As rodadas ocorreram em sequência e a latência do endpoint variou.
+
+| Fase medida | Tempo (s) |
+| --- | ---: |
+| Cabeçalho | 23,28 |
+| Metadados e importações | 16,18 |
+| Construção do modelo | 0,10 |
+| Embeddings, leitura incluída | 68,17 |
+| Espera pelas páginas do decoder | 190,79 |
+| Cálculo do decoder | 1,68 |
+| Espera pela projeção de saída | 41,61 |
+| Cálculo da projeção de saída | 1,03 |
+
+As fases acima são parciais. Há tempo adicional fora desses medidores, incluindo carregamento de módulos auxiliares. O cliente acumulou 1.496,66 s até a resposta HTTP e 667,86 s de leitura do corpo, somados por worker. A taxa útil global foi 21,16 MiB/s. O decoder completo movimentou aproximadamente 39 MiB/s durante suas fases medidas, próximo dos 41,11 MiB/s do replay dos seis primeiros blocos. Esses resultados sustentam a proximidade do limite da origem no decoder, para a configuração medida. O TTFT global ainda inclui a latência dos pedidos e a inicialização. A capacidade física da conexão e um platô global seguem sem confirmação. A referência local oficial do desktop ainda não foi executada neste ambiente. A paridade medida cobre quatro primeiros tokens idênticos entre configurações oficiais e três tokens do teste reduzido comparado com Transformers.
+
+```sh
+OMP_NUM_THREADS=4 python engine.py generate --http-workers 8 --prefetch-next-layer --prefetch-depth 6 --prefetch-mib 1152 --decoder-page-mib 192 --head-page-rows 16384 --progress
+```
