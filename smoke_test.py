@@ -46,6 +46,9 @@ def main():
         header = json.loads(shard[8:header_end])
         next_layer_start = header_end + min(v["data_offsets"][0] for k, v in header.items()
                                             if k.startswith(PREFIX + "layers.1."))
+        auxiliary_start = header_end + min(header[PREFIX + key]["data_offsets"][0] for key in (
+            "norm.weight", "per_layer_model_projection.weight", "per_layer_projection_norm.weight"
+        ))
         requests = []
 
         class Origin(BaseHTTPRequestHandler):
@@ -62,7 +65,8 @@ def main():
                     start, end = map(int, match.groups())
                     requests.append((lane, start, end))
                     if (lane == "unavailable" and start > 8) or (
-                        lane == "missing-next-layer" and start == next_layer_start
+                        (lane == "missing-next-layer" and start == next_layer_start)
+                        or (lane == "missing-auxiliary" and start == auxiliary_start)
                     ):
                         self.send_error(404)
                         return
@@ -137,9 +141,24 @@ def main():
                 assert combined_stats["checkpoint_bytes"] == stats["checkpoint_bytes"], combined_stats
                 print("OK: overlapped startup and merged embeddings preserve tokens:", combined_stats["token_ids"])
 
+                aux = cli("aux", "--overlap-startup", "--embedding-mode", "merged", "--prefetch-auxiliary")
+                assert aux.returncode == 0, aux.stderr
+                aux_stats = next(json.loads(line) for line in aux.stderr.splitlines() if line.startswith("{"))
+                assert aux_stats["token_ids"] == combined_stats["token_ids"], aux_stats
+                assert aux_stats["auxiliary_prefetched"] == 3 * len(aux_stats["token_ids"]), aux_stats
+                assert aux_stats["prefetch_peak_bytes"] == aux_stats["auxiliary_prefetch_bytes"]
+                assert aux_stats["checkpoint_bytes"] == combined_stats["checkpoint_bytes"], aux_stats
+                for key in ("embedding_requests", "embedding_bytes"):
+                    assert aux_stats[key] == combined_stats[key], aux_stats
+                assert aux_stats["auxiliary_prefetch_requests"] == len(aux_stats["token_ids"]), aux_stats
+                assert aux_stats["range_requests"] == combined_stats["range_requests"] - 2 * len(aux_stats["token_ids"])
+                print("OK: auxiliary lookahead preserves tokens and bytes with fewer requests:", aux_stats["token_ids"])
+
                 for lane, error in (("unavailable", "404"), ("no-range", "did not honor byte range"),
-                                    ("missing-next-layer", "404")):
+                                    ("missing-next-layer", "404"), ("missing-auxiliary", "404")):
                     options = ("--prefetch-next-layer",) if lane == "missing-next-layer" else ()
+                    if lane == "missing-auxiliary":
+                        options = ("--prefetch-auxiliary",)
                     bad = cli(lane, *options)
                     assert bad.returncode != 0 and error in bad.stderr and not bad.stdout, bad
                     assert "Traceback" not in bad.stderr, bad.stderr
