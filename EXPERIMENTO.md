@@ -46,3 +46,11 @@ python engine.py generate --progress --prompt "Quanto é dois mais dois?" --pref
 Compare `token_ids` e `checkpoint_bytes` primeiro; devem ser iguais. Depois compare `ttft_s`, `decoder_wait_s` (tempo esperando as páginas do decoder), `decoder_compute_s` (tempo executando suas camadas) e `peak_rss_bytes`. O prefetch pode aumentar o pico de RAM porque uma camada futura convive com a atual. Ele não cobre inicialização, tokenização ou a projeção de saída, então as duas métricas do decoder não somam o TTFT. `prefetched_ready` conta camadas que já estavam completas ao serem pedidas. Repita invertendo a ordem para reduzir o efeito de um cache aquecido na CDN.
 
 O teste HTTP reduzido também roda os dois modos, verifica os mesmos IDs e os mesmos intervalos de bytes, e simula um 404 especificamente na camada buscada por antecipação.
+
+Para repetir a configuração com melhor resultado nos seis primeiros blocos oficiais:
+
+```sh
+OMP_NUM_THREADS=4 python engine.py generate --http-workers 8 --prefetch-next-layer --prefetch-depth 4 --decoder-page-mib 128 --progress
+```
+
+A profundidade controla o número máximo de blocos na fila antecipada, com teto de 640 MiB para os pesos dessa fila. O limite de página controla a junção de intervalos contíguos do decoder. Veja os resultados, o consumo de RAM medido e a comparação entre amostras de rede em [MEDICOES.md](MEDICOES.md).
