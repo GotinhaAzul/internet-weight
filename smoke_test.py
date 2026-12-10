@@ -119,6 +119,13 @@ def main():
                 assert not list(Path(client).glob("**/*.safetensors"))
                 print("OK: prefetch preserves the tokens and exact set of HTTP reads:", ahead_stats["token_ids"])
 
+                deeper = cli("deeper", "--prefetch-next-layer", "--prefetch-depth", "4")
+                assert deeper.returncode == 0, deeper.stderr
+                deeper_stats = next(json.loads(line) for line in deeper.stderr.splitlines() if line.startswith("{"))
+                assert deeper_stats["token_ids"] == stats["token_ids"], deeper_stats
+                assert sorted((a, b) for lane, a, b in requests if lane == "deeper") == sorted(good_ranges)
+                print("OK: deeper lookahead preserves tokens and ranges:", deeper_stats["token_ids"])
+
                 for lane, error in (("unavailable", "404"), ("no-range", "did not honor byte range"),
                                     ("missing-next-layer", "404")):
                     options = ("--prefetch-next-layer",) if lane == "missing-next-layer" else ()
