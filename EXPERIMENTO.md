@@ -47,10 +47,10 @@ Compare `token_ids` e `checkpoint_bytes` primeiro; devem ser iguais. Depois comp
 
 O teste HTTP reduzido também roda os dois modos, verifica os mesmos IDs e os mesmos intervalos de bytes, e simula um 404 especificamente na camada buscada por antecipação.
 
-Para repetir a configuração com melhor resultado nos seis primeiros blocos oficiais:
+O perfil abaixo teve o menor TTFT ponta a ponta na VM de teste. O pico observado foi de 1,93 GiB de RAM.
 
 ```sh
-OMP_NUM_THREADS=4 python engine.py generate --http-workers 8 --prefetch-next-layer --prefetch-depth 4 --decoder-page-mib 128 --progress
+OMP_NUM_THREADS=4 python engine.py generate --http-workers 8 --prefetch-next-layer --prefetch-depth 6 --prefetch-mib 1152 --decoder-page-mib 192 --head-page-rows 16384 --progress
 ```
 
-A profundidade controla o número máximo de blocos na fila antecipada, com teto de 640 MiB para os pesos dessa fila. O limite de página controla a junção de intervalos contíguos do decoder. Veja os resultados, o consumo de RAM medido e a comparação entre amostras de rede em [MEDICOES.md](MEDICOES.md).
+A profundidade controla o número máximo de blocos na fila antecipada, com teto padrão de 640 MiB para os pesos dessa fila. O perfil com profundidade 4, teto de 640 MiB, páginas de 128 MiB e 8.192 linhas na projeção final consumiu 1,28 GiB de RAM no pico e produziu o mesmo primeiro token. O limite de página controla a junção de intervalos contíguos do decoder. Veja os resultados, o consumo de RAM medido e a comparação entre amostras de rede em [MEDICOES.md](MEDICOES.md).
