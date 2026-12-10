@@ -176,3 +176,29 @@ A junção reduziu para um pedido com o mesmo payload. As amostras não apontam 
 python bench_aux_head.py auxiliary
 python bench_aux_head.py head
 ```
+
+### Validação oficial da antecipação
+
+Uma geração oficial comparou o perfil de 381,20 s ao mesmo perfil acrescido de `--prefetch-auxiliary`. O token **6294** (`Do`) e os **9.289.456.172 bytes** do checkpoint permaneceram iguais. O TTFT medido caiu para **310,50 s** (−18,5%), com **101 requisições** ante 103 e pico de **2.151.636.992 bytes de RSS** (2,00 GiB), ante 1,82 GiB. A taxa de ponta a ponta foi 0,003221 token/s e 28,53 MiB/s úteis de checkpoint.
+
+Os três pesos já estavam prontos ao uso. A espera auxiliar caiu de **53,24 s para cerca de 0,000014 s**. A leitura antecipada reservou 55.055.872 bytes e o pico da fila conjunta foi 1.143.113.740 bytes, abaixo do teto de 1.152 MiB. Os heads e decoders usaram as mesmas configurações. Nesta rodada, os embeddings incluindo espera levaram 55,23 s, ante 38,76 s no perfil anterior, e a espera do decoder caiu de 213,21 s para 195,12 s. Essas variações impedem atribuir toda a diferença de TTFT à antecipação. O contador de embeddings da rodada também capturou a conclusão do pedido auxiliar concorrente. Ao descontá-lo, foram as mesmas 18 requisições e 292.864 bytes dos embeddings. O contador foi ajustado para registrar os bytes na própria etapa e passou pelo teste HTTP reduzido com a antecipação ativa.
+
+### Replay exato da projeção final
+
+O replay usou os mesmos 16 intervalos de 80 MiB da projeção final oficial, com até oito pedidos em voo e 1.342.177.280 bytes por rodada. As configurações foram repetidas em ordem inversa.
+
+| Agendamento no replay | Tempo (s) | Banda útil (MiB/s) |
+| --- | ---: | ---: |
+| Janelas fixas | 53,23 / 51,95 | 24,05 / 24,64 |
+| Reposição por pedido concluído em ordem de consumo | 34,44 / 35,35 | 37,17 / 36,20 |
+
+No caminho oficial atual a projeção esperou **36,07 s** e calculou em **1,12 s**, já dentro da faixa vista no replay de melhor resultado. Nas janelas fixas o tempo somado até as respostas foi 288,99–306,68 s, ante 161,17–163,68 s na reposição, com leituras de corpo somadas próximas (112–120 s). A diferença entre amostras envolve a espera no caminho HTTP. O limite observado é o da origem e de seus intermediários nas condições testadas. O experimento não mede a capacidade física da conexão.
+
+No pico da fila do decoder sobravam cerca de 62 MiB dos 1.152 MiB, menos que uma página de 80 MiB do head. Uma antecipação antes de o decoder terminar exigiria contar os dois estágios no mesmo teto e esperar a liberação de espaço. O replay isolado não determina o ganho dessa sobreposição.
+
+```sh
+python bench_aux_head.py head
+python bench_aux_head.py head --reverse
+```
+
+A paridade com o checkpoint local do desktop segue pendente. A rodada oficial verificou o mesmo primeiro token entre os dois perfis da engine.
