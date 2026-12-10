@@ -89,3 +89,9 @@ Com cálculo local nos mesmos seis blocos, páginas de até 192 MiB levaram 45,5
 Profundidade 4, página de até 192 MiB no decoder e 16.384 linhas (80 MiB) na projeção final. O mesmo prompt reproduziu **6294** (`Do`) e os mesmos **9.289.456.172 bytes**. A rodada levou **552,54 s** (0,001810 token/s de ponta a ponta), com 107 requisições HTTP e pico de RSS de 1.755.045.888 bytes. O decoder esperou 335,12 s e calculou em 0,988 s. Os embeddings consumiram 46,40 s, e a projeção final esperou 68,40 s e calculou em 0,952 s. Cabeçalho, metadados e importações somaram 58,28 s. A fila de pesos atingiu 584.662.022 bytes.
 
 Em relação à rodada de 128 MiB, houve 54 requisições a menos, mas o TTFT observado aumentou 14,33 s e o pico de RSS cresceu cerca de 364 MiB. A melhor rodada completa continua sendo 128 MiB no decoder com profundidade 4 e 8.192 linhas na saída. As opções maiores permanecem disponíveis para comparação sob outras condições de rede.
+
+## Aumentar a fila dentro de um teto explícito
+
+Nos seis blocos oficiais, com página de 192 MiB, profundidade 6 e teto de 1.152 MiB, os mesmos 1.143.108.620 bytes foram processados em **24,17 s** (45,11 MiB/s). A espera somou 23,82 s e o cálculo 0,229 s. A fila atingiu 1.143.108.620 bytes e o pico de RSS foi 2.013.704.192 bytes. A fila de 640 MiB havia rodado a mesma amostra em 45,57 s, com pico de 1.465.647.104 bytes.
+
+A variação observada de 24,17 s com cálculo para 26,52 s no replay somente HTTP é compatível com saturar a origem nessa amostra. Para validar a fila maior no caminho completo, a quarta rodada mantém as páginas de 192 MiB e a projeção de 80 MiB da terceira rodada e muda somente o limite da fila e sua profundidade.
