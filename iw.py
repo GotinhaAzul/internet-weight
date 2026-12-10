@@ -2,6 +2,7 @@
 """Terminal launcher for the two tested internet-weight backends."""
 import argparse
 from dataclasses import dataclass
+import importlib.util
 import os
 from pathlib import Path
 import re
@@ -94,6 +95,29 @@ def devices(binary):
     raise ValueError("Esse llama-completion não reportou uma GPU. Use CPU ou compile o backend de GPU.")
 
 
+ENGINE_MODULES = ("torch", "transformers", "safetensors")
+
+
+def engine_python():
+    """Interpreter that can import the Gemma engine's dependencies."""
+    def ready(executable):
+        try:
+            if os.path.abspath(executable) == os.path.abspath(sys.executable):
+                return all(importlib.util.find_spec(name) for name in ENGINE_MODULES)
+            check = ("import importlib.util as u, sys; "
+                     f"sys.exit(0 if all(u.find_spec(n) for n in {ENGINE_MODULES!r}) else 1)")
+            return subprocess.run([executable, "-c", check], capture_output=True,
+                                  timeout=15).returncode == 0
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return False
+
+    for executable in (sys.executable, str(ROOT / ".venv" / "bin" / "python")):
+        if ready(executable):
+            return executable
+    raise ValueError("O backend Gemma precisa de torch e transformers. Ative o .venv "
+                     "descrito em EXPERIMENTO.md ou instale requirements.txt no Python atual.")
+
+
 def command(cfg, *, action="generate"):
     """Common command path for the CLI, TUI and A/B benchmarks; never uses a shell."""
     compute = cfg.compute
@@ -111,7 +135,7 @@ def command(cfg, *, action="generate"):
             raise ValueError("Fonte de pesos inválida para Gemma")
         if cfg.attention not in ("eager", "sdpa"):
             raise ValueError("Atenção inválida")
-        cmd = [sys.executable, "-u", str(ROOT / "engine.py"), action, "--progress"]
+        cmd = [engine_python(), "-u", str(ROOT / "engine.py"), action, "--progress"]
         if cfg.source == "disk":
             checkpoint = existing(cfg.path, "a pasta do checkpoint", directory=True)
             existing(str(Path(checkpoint) / "model.safetensors"), "model.safetensors")
