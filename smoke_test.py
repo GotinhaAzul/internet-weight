@@ -113,6 +113,25 @@ def main():
                 assert not list(Path(client).glob("**/*.safetensors"))
                 print("OK: HTTP 206, local token parity, and measured ranges:", stats["token_ids"])
 
+                engine_file = Path(__file__).with_name("engine.py").resolve()
+                pinned_origin = f"http://127.0.0.1:{server.server_port}/pinned"
+                pinned = subprocess.run([
+                    sys.executable, "-c",
+                    f"import sys; sys.path.insert(0, {str(engine_file.parent)!r}); import engine; "
+                    f"engine.BASE_URL={pinned_origin!r}; engine.PINNED_HEADER_BYTES={header_end}; engine.main()",
+                    "generate", "--base-url", pinned_origin,
+                    "--prompt", "hello world hello", "--max-new-tokens", "3",
+                ], cwd=client, text=True, capture_output=True, timeout=90)
+                assert pinned.returncode == 0, pinned.stderr
+                ps = next(json.loads(line) for line in pinned.stderr.splitlines() if line.startswith("{"))
+                pinned_reads = [(a, b) for lane, a, b in requests if lane == "pinned"]
+                assert (0, header_end - 1) in pinned_reads, pinned_reads
+                assert (0, 7) not in pinned_reads and (8, header_end - 1) not in pinned_reads
+                assert ps["token_ids"] == stats["token_ids"], ps
+                assert ps["checkpoint_bytes"] == stats["checkpoint_bytes"], ps
+                assert ps["range_requests"] == stats["range_requests"] - 1, ps
+                print("OK: pinned header uses one request, same model bytes and tokens:", ps["token_ids"])
+
                 ahead = cli("prefetch", "--prefetch-next-layer")
                 assert ahead.returncode == 0, ahead.stderr
                 ahead_stats = next(json.loads(line) for line in ahead.stderr.splitlines() if line.startswith("{"))

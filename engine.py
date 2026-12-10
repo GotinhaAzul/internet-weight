@@ -18,6 +18,7 @@ REPO = "google/gemma-4-E4B-it"
 REV = "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"
 PREFIX = "model.language_model."
 BASE_URL = f"https://huggingface.co/{REPO}/resolve/{REV}"
+PINNED_HEADER_BYTES = 281048  # Length prefix plus JSON at the pinned revision.
 MAX_PAGE = 64 * 1024**2
 MAX_PREFETCH_BYTES = 640 * 1024**2
 
@@ -32,17 +33,24 @@ class Weights:
         self.http_setup_s = 0.0
         self.http_body_s = 0.0
         self.size = None
-        length = int.from_bytes(self.read(0, 8), "little")
-        if not 2 <= length <= 32_000_000:
-            raise ValueError("Invalid safetensors header size")
-        self.header = json.loads(self.read(8, length))
+        if self.base_url == BASE_URL:
+            header = self.read(0, PINNED_HEADER_BYTES)
+            length = int.from_bytes(header[:8], "little")
+            if not 2 <= length or length + 8 != len(header):
+                raise ValueError("Unexpected safetensors header size for the pinned revision")
+            self.header = json.loads(header[8:])
+        else:
+            length = int.from_bytes(self.read(0, 8), "little")
+            if not 2 <= length <= 32_000_000:
+                raise ValueError("Invalid safetensors header size")
+            self.header = json.loads(self.read(8, length))
         self.base = 8 + length
 
     def read(self, start, length):
         end = start + length - 1
         # Some CDNs key the cached redirect on the URL rather than Range.
         url = f"{self.base_url}/model.safetensors?r={start}"
-        if start >= getattr(self, "base", 2**63):
+        if (start == 0 and length != 8) or start >= getattr(self, "base", 2**63):
             url += f"-{end}"
         req = Request(url, headers={"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"})
         opened_at = time.perf_counter()

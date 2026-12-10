@@ -202,3 +202,25 @@ python bench_aux_head.py head --reverse
 ```
 
 A paridade com o checkpoint local do desktop segue pendente. A rodada oficial verificou o mesmo primeiro token entre os dois perfis da engine.
+
+## Último A/B/A: antecipar decoder e cobrir lacunas dos embeddings
+
+Na mesma VM e origem, três processos novos foram executados em sequência: candidato, perfil mantido, candidato. Os processos não compartilhavam cache de pesos local. O aquecimento e a variação da origem não foram controlados. O candidato experimental `76c60f8` ligou `--early-decoder` e `--embedding-mode wide`; o código publicado continua com o perfil anterior, porque a vantagem do candidato não se repetiu. O teste HTTP reduzido devolveu os mesmos três tokens com o candidato. Veja os [registros brutos](benchmarks/bf16-frontier.json).
+
+| Ordem / perfil | TTFT (s) | ID | Bytes | Pedidos | Pico RSS (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1. Candidato | 209,56 | 6294 | 9.290.761.772 | 99 | 2,06 |
+| 2. Mantido | 221,27 | 6294 | 9.289.456.172 | 101 | 2,02 |
+| 3. Candidato | 230,52 | 6294 | 9.290.761.772 | 99 | 2,05 |
+
+O candidato reduziu os pedidos de embeddings de 18 para 16, lendo 1.305.600 bytes a mais para cobrir lacunas, e antecipou seis blocos ainda dentro do teto de fila. No replay A–B–B–A só dos embeddings, o perfil mantido levou 24,08/27,41 s e o agrupamento mais largo 8,45/20,96 s, com hashes idênticos nas linhas úteis. Um pedido HTTP de dois intervalos disjuntos no endpoint fixado devolveu 416; não foi adotado. Apesar do melhor tempo isolado, a média do candidato foi 220,04 s, apenas 1,23 s abaixo da referência da mesma sessão, com pico de RAM ligeiramente maior.
+
+No perfil mantido, o cálculo cronometrado do decoder, da projeção final e dos módulos auxiliares somou 1,96 s de 221,27 s (menos de 1%). As maiores esperas foram no decoder (145,54 s) e na projeção final (38,78 s). Os dados sustentam um platô prático para as variantes testadas nesta origem HTTP, não um limite físico da conexão: a latência antes do corpo das respostas e a variação da origem continuam visíveis. O teste com a cópia local do desktop não foi executado.
+
+## Um pedido para o cabeçalho da revisão fixada
+
+No endpoint oficial, a revisão imutável tem 281.048 bytes de prefixo e cabeçalho. Uma leitura HTTP 206 exata substitui as duas leituras dependentes, sem trazer bytes extras. Origens personalizadas continuam lendo o prefixo e o corpo separadamente. O teste reduzido usou um servidor HTTP de verdade: falhou com o código anterior porque houve dois pedidos e passou com o novo código, preservando os três IDs e todos os bytes de checkpoint.
+
+O microbenchmark A–B–B–A, com os metadados baixados concorrentemente, obteve **12,11 / 10,27 s** no modo de dois pedidos e **6,21 / 5,67 s** no modo de um pedido. Os hashes do cabeçalho analisado e dos quatro metadados foram idênticos em todas as rodadas. A geração oficial repetiu o ID **6294** (`Do`) com **9.289.456.172 bytes**, agora em **100 pedidos**, e pico de **2,06 GiB** de RAM. O cabeçalho levou **7,95 s** e o TTFT da rodada foi **237,59 s**. O perfil anterior havia feito **221,27 s** na mesma sessão geral. A espera do decoder subiu de 145,54 para 171,87 s, por isso não atribuímos uma melhora de TTFT ponta a ponta à mudança. Mantivemos a redução reproduzida na etapa inicial, que mantém os bytes e evita um pedido dependente na origem fixada.
+
+Para o caminho validado, a CPU mediu menos de 2 s de cálculo nas fases do decoder, dos módulos auxiliares e da projeção nas duas últimas rodadas do perfil recomendado. O ganho restante não está demonstrado no código local: passa por vazão, latência e comportamento da conexão com a origem. Testes com outra origem ou com a conexão do desktop serviriam para separar esses efeitos. Os resultados acima não demonstram saturação da capacidade física da Internet.

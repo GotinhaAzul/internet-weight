@@ -1,0 +1,240 @@
+{
+  "checkpoint": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c",
+  "prompt": "Quanto é dois mais dois?",
+  "baseline_commit": "5377f284c9245512501358472db9556a25315a6b",
+  "candidate_commit": "76c60f89107f2d25bef9bc4ac3d57ae9b630d439",
+  "runtime": "VM de nuvem, Python 3.12, PyTorch 2.15.0+cpu, Transformers 5.5.0, OMP_NUM_THREADS=4, MKL_NUM_THREADS=4",
+  "runs": [
+    {
+      "run": "official-candidate",
+      "start_utc": "Thu Dec 10 03:31:32 UTC 2026",
+      "metrics": {
+        "token_ids": [
+          6294
+        ],
+        "ttft_s": 209.56167077899954,
+        "end_to_end_tokens_s": 0.004771825894252367,
+        "peak_rss_bytes": 2211356672,
+        "peak_vram_bytes": 0,
+        "checkpoint_bytes": 9290761772,
+        "range_requests": 99,
+        "prefetch": true,
+        "prefetch_depth": 6,
+        "decoder_page_mib": 192,
+        "head_page_rows": 16384,
+        "prefetch_mib": 1152,
+        "overlap_startup": true,
+        "embedding_mode": "wide",
+        "prefetch_auxiliary": true,
+        "model_build_s": 0.10289454000030673,
+        "header_s": 15.437735605999478,
+        "metadata_and_import_s": 15.281787189999704,
+        "startup_s": 18.467790164999315,
+        "tokenization_s": 0.04325306400005502,
+        "http_setup_worker_s": 694.5917635219994,
+        "http_body_worker_s": 643.3633522380032,
+        "decoder_wait_s": 137.5643618329941,
+        "decoder_compute_s": 0.9865054409947334,
+        "prefetched_layers": 42,
+        "prefetched_ready": 26,
+        "prefetch_peak_bytes": 1198164492,
+        "embedding_s": 16.81092812800034,
+        "head_wait_s": 35.12428670800273,
+        "head_compute_s": 0.18358166399957554,
+        "auxiliary_wait_s": 1.430100019206293e-05,
+        "auxiliary_compute_s": 0.005588600000010047,
+        "embedding_requests": 16,
+        "embedding_bytes": 1598464,
+        "auxiliary_prefetched": 3,
+        "auxiliary_prefetched_ready": 3,
+        "auxiliary_prefetch_bytes": 55055872,
+        "auxiliary_prefetch_requests": 1,
+        "early_decoder_queued": 6
+      }
+    },
+    {
+      "run": "official-baseline",
+      "start_utc": "Thu Dec 10 03:35:02 UTC 2026",
+      "metrics": {
+        "token_ids": [
+          6294
+        ],
+        "ttft_s": 221.27386872100033,
+        "end_to_end_tokens_s": 0.004519252500978961,
+        "peak_rss_bytes": 2170552320,
+        "peak_vram_bytes": 0,
+        "checkpoint_bytes": 9289456172,
+        "range_requests": 101,
+        "prefetch": true,
+        "prefetch_depth": 6,
+        "decoder_page_mib": 192,
+        "head_page_rows": 16384,
+        "prefetch_mib": 1152,
+        "overlap_startup": true,
+        "embedding_mode": "merged",
+        "prefetch_auxiliary": true,
+        "model_build_s": 0.10788918299931538,
+        "header_s": 12.555604479999602,
+        "metadata_and_import_s": 13.42209516999992,
+        "startup_s": 15.069052046999786,
+        "tokenization_s": 0.049692399999912595,
+        "http_setup_worker_s": 812.8715426000026,
+        "http_body_worker_s": 640.6158692690051,
+        "decoder_wait_s": 145.5413227989984,
+        "decoder_compute_s": 1.8565773969994552,
+        "prefetched_layers": 42,
+        "prefetched_ready": 30,
+        "prefetch_peak_bytes": 1143113740,
+        "embedding_s": 19.5199599890002,
+        "head_wait_s": 38.78375085500102,
+        "head_compute_s": 0.0970466859971566,
+        "auxiliary_wait_s": 3.680600002553547e-05,
+        "auxiliary_compute_s": 0.008233552001001954,
+        "embedding_requests": 18,
+        "embedding_bytes": 292864,
+        "auxiliary_prefetched": 3,
+        "auxiliary_prefetched_ready": 3,
+        "auxiliary_prefetch_bytes": 55055872,
+        "auxiliary_prefetch_requests": 1,
+        "early_decoder_queued": 0
+      }
+    },
+    {
+      "run": "official-candidate-repeat",
+      "start_utc": "Thu Dec 10 03:39:42 UTC 2026",
+      "metrics": {
+        "token_ids": [
+          6294
+        ],
+        "ttft_s": 230.52202838700032,
+        "end_to_end_tokens_s": 0.004337955145747977,
+        "peak_rss_bytes": 2198593536,
+        "peak_vram_bytes": 0,
+        "checkpoint_bytes": 9290761772,
+        "range_requests": 99,
+        "prefetch": true,
+        "prefetch_depth": 6,
+        "decoder_page_mib": 192,
+        "head_page_rows": 16384,
+        "prefetch_mib": 1152,
+        "overlap_startup": true,
+        "embedding_mode": "wide",
+        "prefetch_auxiliary": true,
+        "model_build_s": 0.09942588699959742,
+        "header_s": 15.696778260000428,
+        "metadata_and_import_s": 18.570490793000317,
+        "startup_s": 18.574944574000256,
+        "tokenization_s": 0.041323043999909714,
+        "http_setup_worker_s": 689.4525506580012,
+        "http_body_worker_s": 676.0224324570008,
+        "decoder_wait_s": 165.0362299410017,
+        "decoder_compute_s": 1.7602339179993578,
+        "prefetched_layers": 42,
+        "prefetched_ready": 24,
+        "prefetch_peak_bytes": 1198164492,
+        "embedding_s": 16.826555439000003,
+        "head_wait_s": 27.483519348998925,
+        "head_compute_s": 0.13033281200296187,
+        "auxiliary_wait_s": 1.5292001080524642e-05,
+        "auxiliary_compute_s": 0.00650176300041494,
+        "embedding_requests": 16,
+        "embedding_bytes": 1598464,
+        "auxiliary_prefetched": 3,
+        "auxiliary_prefetched_ready": 3,
+        "auxiliary_prefetch_bytes": 55055872,
+        "auxiliary_prefetch_requests": 1,
+        "early_decoder_queued": 6
+      }
+    },
+    {
+      "run": "single-pinned-header",
+      "start_utc": "Thu Dec 10 03:45:18 UTC 2026",
+      "metrics": {
+        "token_ids": [
+          6294
+        ],
+        "ttft_s": 237.59416364199933,
+        "end_to_end_tokens_s": 0.004208828007417957,
+        "peak_rss_bytes": 2210217984,
+        "peak_vram_bytes": 0,
+        "checkpoint_bytes": 9289456172,
+        "range_requests": 100,
+        "prefetch": true,
+        "prefetch_depth": 6,
+        "decoder_page_mib": 192,
+        "head_page_rows": 16384,
+        "prefetch_mib": 1152,
+        "overlap_startup": true,
+        "embedding_mode": "merged",
+        "prefetch_auxiliary": true,
+        "model_build_s": 0.1011444739997387,
+        "header_s": 7.949695751000036,
+        "metadata_and_import_s": 14.425241160000041,
+        "startup_s": 14.427647821999926,
+        "tokenization_s": 0.04222183199999563,
+        "http_setup_worker_s": 555.5741943060038,
+        "http_body_worker_s": 827.1197883959976,
+        "decoder_wait_s": 171.86869815099635,
+        "decoder_compute_s": 0.9200135049995879,
+        "prefetched_layers": 42,
+        "prefetched_ready": 25,
+        "prefetch_peak_bytes": 1143113740,
+        "embedding_s": 16.227274504999514,
+        "head_wait_s": 33.55720887700045,
+        "head_compute_s": 0.06661640300080762,
+        "auxiliary_wait_s": 1.3098999261274002e-05,
+        "auxiliary_compute_s": 0.0053233700009513996,
+        "embedding_requests": 18,
+        "embedding_bytes": 292864,
+        "auxiliary_prefetched": 3,
+        "auxiliary_prefetched_ready": 3,
+        "auxiliary_prefetch_bytes": 55055872,
+        "auxiliary_prefetch_requests": 1
+      }
+    }
+  ],
+  "header_alone_abba": [
+    {
+      "mode": "split",
+      "seconds": 10.46,
+      "header_match": true
+    },
+    {
+      "mode": "single",
+      "seconds": 8.74,
+      "header_match": true
+    },
+    {
+      "mode": "single",
+      "seconds": 7.54,
+      "header_match": true
+    },
+    {
+      "mode": "split",
+      "seconds": 20.71,
+      "header_match": true
+    }
+  ],
+  "overlapped_startup_abba": [
+    {
+      "mode": "split",
+      "startup_s": 12.11,
+      "parity": true
+    },
+    {
+      "mode": "single",
+      "startup_s": 6.21,
+      "parity": true
+    },
+    {
+      "mode": "single",
+      "startup_s": 5.67,
+      "parity": true
+    },
+    {
+      "mode": "split",
+      "startup_s": 10.27,
+      "parity": true
+    }
+  ]
+}

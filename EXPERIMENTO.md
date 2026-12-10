@@ -47,7 +47,7 @@ Compare `token_ids` e `checkpoint_bytes` primeiro; devem ser iguais. Depois comp
 
 O teste HTTP reduzido também roda os dois modos, verifica os mesmos IDs e os mesmos intervalos de bytes, e simula um 404 especificamente na camada buscada por antecipação.
 
-O perfil abaixo teve o menor TTFT ponta a ponta na VM de teste, 5 min 11 s, com pico de 2,00 GiB de RAM.
+O perfil abaixo é o recomendado. Nas últimas rodadas, o primeiro token saiu entre 3 min 41 s e 3 min 58 s, com pico de 2,02–2,06 GiB de RAM. Um candidato fez 3 min 30 s numa rodada e 3 min 51 s na repetição; não foi adotado. Na revisão oficial fixada, a engine lê o cabeçalho em um pedido. Em uma origem alternativa, continua usando o leitor genérico em dois pedidos.
 
 ```sh
 OMP_NUM_THREADS=4 python engine.py generate --http-workers 8 --prefetch-next-layer --prefetch-depth 6 --prefetch-mib 1152 --decoder-page-mib 192 --head-page-rows 16384 --overlap-startup --embedding-mode merged --prefetch-auxiliary --progress
