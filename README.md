@@ -2,9 +2,9 @@
 
 **Stream the weights from the web. Generate the tokens on your own machine.**
 
-Can a model generate text without fitting entirely in RAM? In this experiment,
-**Qwen4-35B-A3B** generated four tokens on a CPU without loading the whole
-model into RAM or writing a weight file to disk.
+Can a model generate text without fitting entirely in RAM?
+Two CPU experiments streamed weights from the web without loading a whole
+checkpoint into RAM or writing model weights to disk.
 
 > **This is a proof of concept, not a replacement for SSD streaming.**
 > If you can store the model locally, prefer an SSD: it works offline and
@@ -21,16 +21,17 @@ model into RAM or writing a weight file to disk.
 
 ## What we measured
 
-| Qwen4-35B-A3B IQ2_S, CPU on a Linux VM | Result |
-| --- | --- |
-| Estimated peak memory | **5.33 GiB** (5.72 GB) |
-| From pressing **R** to first token | **2 min 54 s** |
-| After the first token | **18.5 s per token**, on average |
-| Prompt → four generated tokens | `The capital of France is` → ` Paris. The capital` |
-| Weight file on disk or swap | Neither |
+| Linux CPU VM | Qwen4-35B-A3B IQ2_S | Qwen3.8 Flash-Next 177B IQ3_S |
+| --- | --- | --- |
+| Estimated peak memory | **5.72 GB** (5.33 GiB) | **5.34 GB** (4.98 GiB) |
+| Time to first token | **2 min 54 s** from pressing **R** | **4 min 30 s** from launcher start |
+| Generated tokens | Four; **18.5 s/token** after the first | One; sustained speed not measured |
+| Weight file on disk or swap | Neither | Neither |
 
-This was a short run with a 256-token context. It was **not fast enough for chat**
-and was **not tested on a physical machine with 6 GB of RAM**.
+These are separate short runs with a 256-token context, not a controlled
+head-to-head comparison. The estimates exclude unrelated system memory.
+Neither was run on a physical 6 GB machine or demonstrated usable chat speed.
 
-[Reproduce the Qwen demo and see the run data](experiments/qwen4-web/README.md) ·
+[35B demo and reproduction](experiments/qwen4-web/README.md) ·
+[177B demo and reproduction](experiments/qwen3.8-flash-next/README.md) ·
 [Other backends and Gemma experiments](GUIDE.md)
