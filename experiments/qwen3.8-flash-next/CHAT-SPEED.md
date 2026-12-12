@@ -6,6 +6,21 @@ This alternative keeps the first shard on the inference machine. It needs
 more memory, and the documented configuration keeps that first shard on disk.
 The remote machine provides table bytes, not inference.
 
+Start with the [paired hardware run](#test-the-prototype). For the evidence
+behind that run:
+- [Original IQ3_S and 6 GB/no disk](#fresh-iq3_s-baseline-three-actual-tokens):
+  three actual tokens, about 318 s to the first and 83–85 s between tokens.
+- [Exact, offline expert-cache oracle](evidence/iq3-s-expert-cache-oracle.json):
+  still under 0.7 tok/s by link bandwidth alone on two observed positions at
+  1 Gbit/s, even with unlimited demand-only retention. Not a general bound
+  on other architectures or proactive prefetch.
+- [Q2_0 local core and remote PLE](evidence/ple-native-parity.json):
+  1,440 B of row payload per uncached position and 30,720 bit-exact native
+  gather values; no end-to-end Qwen speed measurement.
+- [Proposed RAM/VRAM placement](#which-hardware-is-plausible):
+  try 36 CPU MoE layers on a 32 GiB RAM / 16 GiB VRAM machine, then measure.
+  Keep the same quant and decode settings in both arms.
+
 ## What the old path must move
 
 The pinned IQ3_S GGUF's three expert tensors per layer sum to **982.272 MB
@@ -396,7 +411,9 @@ The GPU configuration below is a proposed starting point, not a claim it fits.
    two **sequential** servers on different loopback ports. Both use the
    same backend, context, placement, greedy sampler and a separate warm-up
    prompt. The second uses only the first shard locally; the verified PLE
-   host supplies lookup rows. The log must prove actual remote row traffic.
+   host supplies lookup rows. Every timed prompt must have its own evidence
+   of nonempty remote row traffic. Warm-up, inter-request or cache-only
+   batches cannot satisfy this gate.
    The launcher measures process load-to-healthy separately after checksum
    verification (not cold OS cache), and keeps both backend logs.
 
@@ -421,7 +438,7 @@ The GPU configuration below is a proposed starting point, not a claim it fits.
    independent LFM3 1.7B processes to validate the harness, not Qwen or
    remote PLE. Both generated 40 tokens for each prompt and matched exact
    hashes; `--smoke-model` can never report full-Qwen success. A separate
-   negative check rejects altered token or text hashes, short/cached or
+   negative check rejects receipts covering only a subset of prompts, altered token or text hashes, short/cached or
    truncated streams, missing remote payload, and missed speed targets.
 
 Transport, native preload fixture and benchmark gate checks:

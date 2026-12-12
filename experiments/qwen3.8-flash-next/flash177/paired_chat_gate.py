@@ -74,34 +74,45 @@ def execute(cmd, env, port, prompts, a, logfile):
                     raise RuntimeError('Warm-up did not finish cleanly with tokens.')
                 if sampler is not None:
                     sampler.phase='measured_prompts'
-                trial_log_offset=logfile.stat().st_size
                 records=[]
+                trial_windows=[]
                 for prompt in prompts:
                     if proc.poll() is not None:
                         raise RuntimeError(f'llama-server exited during trials; check {logfile.name}')
+                    started=time.monotonic_ns()
                     records.append(probe(c,base,prompt,a.timeout))
+                    trial_windows.append((started,time.monotonic_ns()))
         finally:
             stop(proc)
     record={'load_to_healthy_s':ready,'warmup_ids':warm['token_ids_observed'],'trials':records}
     if a.sample_resources:
         record['linux_resource_receipt']=sampling.report()
-    return record,trial_log_offset
+    return record,trial_windows
 
 
-def supplied_rows(logfile, offset):
-    # Require a measured run with remote row supply; a matching local fallback is not proof.
-    batches=row_bytes=0
+def supplied_rows(logfile, windows):
+    # Only nonempty batches within a specific request count, not warm-up,
+    # preload or cache-only batches. The controller timestamps before ACK.
+    receipts=[dict(batches=0,response_body_bytes=0) for _ in windows]
     with logfile.open('rb') as stream:
-        stream.seek(offset)
         for raw in stream:
-            line=raw.decode(errors='replace')
-            if not line.startswith('{') or '"ple_batch"' not in line:
+            if not raw.startswith(b'{') or b'"ple_batch"' not in raw:
                 continue
-            event=json.loads(line)
-            if event.get('event')=='ple_batch':
-                batches+=1
-                row_bytes+=event['data_bytes']
-    return {'batches':batches,'response_body_bytes':row_bytes}
+            event=json.loads(raw)
+            if event.get('event')!='ple_batch':
+                continue
+            timestamp=event.get('supplied_at_ns')
+            size=event.get('data_bytes')
+            if type(timestamp) is not int or type(size) is not int or size<=0:
+                continue
+            for (start,end), receipt in zip(windows,receipts,strict=True):
+                if start<=timestamp<=end:
+                    receipt['batches']+=1
+                    receipt['response_body_bytes']+=size
+                    break
+    return {'batches':sum(r['batches'] for r in receipts),
+            'response_body_bytes':sum(r['response_body_bytes'] for r in receipts),
+            'per_prompt':receipts}
 
 
 def verdict(left, right, receipt, *, smoke=False):
@@ -120,7 +131,12 @@ def verdict(left, right, receipt, *, smoke=False):
                       'remote_speed_pass':bool(b.get('met_chat_target'))})
     distinct=len({p['prompt_sha256'] for p in pairs})==len(pairs)>=3
     parity=distinct and all(p['same_input_tokens'] and p['both_complete_and_long'] and p['exact_output'] for p in pairs)
-    remote=receipt['batches']>0 and receipt['response_body_bytes']>0
+    by_prompt=receipt.get('per_prompt', [])
+    remote=(len(by_prompt)==len(pairs)>0 and
+            all(r['batches']>0 and r['response_body_bytes']>0 for r in by_prompt))
+    for i,pair in enumerate(pairs):
+        pair['remote_payload_observed']=bool(i<len(by_prompt) and
+                                             by_prompt[i]['response_body_bytes']>0)
     return {'pairs':pairs,'same_greedy_output':bool(parity),'remote_rows_observed':remote,
             'meets_full_qwen_target':not smoke and parity and remote and all(p['remote_speed_pass'] for p in pairs)}
 
@@ -199,9 +215,9 @@ def main():
                  '--prefill-ubatch',str(a.prefill_ubatch)]
             if os.environ.get('IW_PLE_TOKEN'):
                 env['IW_PLE_TOKEN']=os.environ['IW_PLE_TOKEN']
-        candidate,offset=execute(cmd,env,a.port,prompts,a,work/'pair-candidate.log')
+        candidate,windows=execute(cmd,env,a.port,prompts,a,work/'pair-candidate.log')
         if not smoke:
-            receipt=supplied_rows(work/'pair-candidate.log',offset)
+            receipt=supplied_rows(work/'pair-candidate.log',windows)
     result=verdict(local['trials'],candidate['trials'],receipt,smoke=smoke)
     result['passed_timing_and_parity_with_sampling']=a.sample_resources and result['meets_full_qwen_target']
     if a.sample_resources:

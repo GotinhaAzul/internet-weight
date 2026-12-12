@@ -117,10 +117,11 @@ def supply(control, fd, table, client, max_allocated, *, evict=False):
         allocated = os.fstat(fd).st_blocks * 512
         if allocated > max_allocated:
             raise MemoryError(f'PLE backing pages reached the {max_allocated}-byte cap; restart the server to clear them.')
-        control.sendall(b'Y')
-        emit('ple_batch', requested=n, rows=count, data_bytes=count * table.stride,
+        # Flush the receipt before releasing this batch to the inference graph.
+        emit('ple_batch', supplied_at_ns=time.monotonic_ns(), requested=n, rows=count, data_bytes=count * table.stride,
              allocated_bytes=allocated, evicted_pages_total=window.evicted if window else 0,
              supply_ms=round((time.monotonic()-t)*1000, 3))
+        control.sendall(b'Y')
 
 
 
