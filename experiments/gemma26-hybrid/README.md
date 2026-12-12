@@ -22,6 +22,30 @@ the working file and headroom (the exact budget is printed). An explicit
 instead of SSD; it is not the default and needs enough available RAM.
 Existing `.partial` files from the full-model installer are not reused.
 
+## Prefetch 75%, stream the rest
+
+```sh
+python3 iw.py recipe gemma-26b-q4-hybrid --local-75 \
+  --ram-staging --ram-mib 512 --tokens 4 --prompt '1+1='
+```
+
+This prefetches roughly 10.96 GB of the pinned 14.62 GB checkpoint: all
+fixed weights, then complete expert pairs spread evenly across layers up to
+the 75% byte cap. This is a deterministic starting placement, not a
+measured expert popularity ranking. The missing quarter is only requested
+when actually routed and does not join the persistent SSD cache. It may
+temporarily exist in the RAM cache and working mapping. 25% describes the
+checkpoint partition, not the number of bytes transferred during a prompt.
+
+With `--ram-staging`, the working mapping is in RAM; the persistent
+75% remains on SSD. Leave at least 12 GB of SSD space including runtime
+headroom. Without `--ram-staging`, allow at least 14 GB for the sparse
+working copy as well. Use `--dir /path/on/ssd` to choose the destination.
+Repeat the same command to reuse the cached ranges, or add `--preload-only`
+to populate them without inference. Keep `--local-75` in subsequent runs.
+This hybrid is **CPU only**. The native fixture checks exact Q4 parity
+and web misses; the full 26B first token and WAN speed remain unverified.
+
 ## What the modes do
 
 - First stage **1,771,779,104 bytes** outside MoE expert matrices, including
