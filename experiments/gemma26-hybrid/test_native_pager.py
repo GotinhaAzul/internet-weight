@@ -16,6 +16,9 @@ from urllib.parse import urlsplit
 
 from gemma_hybrid_layout import Origin, RangeStore
 from pager import Pager
+from run import SplitStore, local_weight_plan, prime_weights
+from types import SimpleNamespace
+from concurrent.futures import ThreadPoolExecutor
 
 HERE=Path(__file__).resolve().parent
 SLAB=32*18
@@ -124,15 +127,34 @@ def test(backend):
             with origin_serving(payload) as (source,history):
                 disk=root/mode
                 with RangeStore(source,disk,disk_budget=16*SLAB,ram_budget=0) as warm:
-                    for e in range(120,128):
+                    for e in range(92,100):
                         warm.read(e*SLAB,SLAB)
                 history.clear()
                 with RangeStore(source,disk,disk_budget=16*SLAB,ram_budget=0) as store:
                     got,stats=compute(mode,store)
                     assert got==expected
-                    assert sorted(history)==[(SPAN+e*SLAB,SPAN+(e+1)*SLAB) for e in range(120,128)],history
+                    assert sorted(history)==[(SPAN+e*SLAB,SPAN+(e+1)*SLAB) for e in range(92,100)],history
                     assert store.stats['disk_hits']==8 and store.stats['origin_reads']==8,store.stats
                     results.append(dict(mode=mode,parity=True,http_body_bytes=8*SLAB,**stats))
+        with origin_serving(payload) as (source,history):
+            disk=root/'75-percent'
+            layout=SimpleNamespace(size=N,expert_count=128,experts={(0,'gate_up'):Matrix(0),(0,'down'):Matrix(SPAN)})
+            keys, total=local_weight_plan(layout,0)
+            assert total==N*3//4 and len(keys)==192
+            assert len(set(keys))==len(keys)
+            with RangeStore(source,disk,disk_budget=total) as warm, ThreadPoolExecutor(max_workers=4) as pool:
+                prime_weights(warm,keys,pool)
+                assert warm.stats['disk_bytes']==total and warm.stats['disk_evictions']==0
+                assert sorted(history)==[(off,off+n) for off,n in keys]
+            history.clear()
+            with RangeStore(source,disk,disk_budget=total) as local, RangeStore(source) as remote:
+                got,stats=compute('overlap',SplitStore(local,remote,keys))
+                assert got==expected
+                assert sorted(history)==[(base+e*SLAB,base+(e+1)*SLAB) for base in (0,SPAN) for e in range(96,100)]
+                assert local.stats['disk_hits']==8 and local.stats['origin_reads']==0 and remote.stats['disk_bytes']==0
+                assert local.stats['disk_bytes']==total
+                results.append(dict(mode='overlap_75',parity=True,http_body_bytes=remote.stats['origin_bytes'],
+                                    preloaded_bytes=total,remote_persisted_bytes=remote.stats['disk_bytes'],**stats))
         return dict(scope='synthetic Q4_0 weights, native pinned ggml matmuls, real disk cache and loopback HTTP; not Gemma inference',
                     parity_bytes=len(expected),output_sha256=hashlib.sha256(expected).hexdigest(),runs=results)
 
