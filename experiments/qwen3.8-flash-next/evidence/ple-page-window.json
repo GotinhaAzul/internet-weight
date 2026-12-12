@@ -1,0 +1,23 @@
+{
+  "test": "python3 flash177/test_ple_flow.py",
+  "scope": "Native LD_PRELOAD stand-in; Linux memfd and shared mmap, real loopback HTTP, synthetic rows at the pinned 90-byte stride and 192-byte start. No model inference or GPU.",
+  "page_bytes": 4096,
+  "configured_backing_cap_bytes": 8192,
+  "observed_backing_bytes_each_successful_batch": 8192,
+  "byte_exact_native_gathers": 64,
+  "whole_pages_evicted": 63,
+  "rows_returned_over_http": 65,
+  "response_body_bytes": 5850,
+  "preserved": ["GGUF header bytes in fixture", "hot shared row 0", "byte-exact retransferred cross-page row 43"],
+  "negative_case": {
+    "scenario": "next prefetch attempted between pre-gather and post-gather callbacks",
+    "exit_code": 86,
+    "diagnostic": "PLE prefetch before previous gather completed",
+    "second_batch_acknowledged": false
+  },
+  "limitations": [
+    "Pinned b13046 scheduler callback synchronization was inspected in source, not exercised by a full Qwen graph.",
+    "The cap is on PLE backing pages only, not total process memory.",
+    "Bulk eviction under realistic pressure and GPU mapping are unmeasured."
+  ]
+}

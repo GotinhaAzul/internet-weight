@@ -12,6 +12,7 @@
 void ple_prefetch(const struct ggml_tensor *,const int32_t *,size_t)
     __asm__("_Z19llama_prefetch_rowsPK11ggml_tensorPKim");
 int fake_gather(struct ggml_tensor *source);
+int window_gather(struct ggml_tensor *source, const unsigned char *mapped, int32_t id, int overlap);
 
 #ifdef IW_FIXTURE_BACKEND
 static ggml_backend_sched_eval_callback cb;
@@ -37,13 +38,35 @@ int fake_gather(struct ggml_tensor *source) {
     if(cb(&gather,true,ctx))return 72;
     return 0;
 }
+int window_gather(struct ggml_tensor *source, const unsigned char *mapped, int32_t id, int overlap) {
+    struct ggml_tensor gather={.op=GGML_OP_GET_ROWS,.src={source}};
+    if(!cb || !cb(&gather,true,ctx))return 64;
+    if(overlap)ple_prefetch(source,&id,1);
+    for(int j=0;j<90;j++){
+        if(mapped[192+90*id+j]!=(unsigned char)(1+(id+j)%251))return 63;
+        if(mapped[192+j]!=(unsigned char)(1+j%251))return 62;
+    }
+    if(mapped[0]!='H'||mapped[191]!='H')return 61;
+    return cb(&gather,false,ctx)?0:60;
+}
 #else
 int main(int argc, char **argv) {
-    (void)argv;
     struct ggml_tensor table={.ne={160,320001536,1,1}};
     memcpy(table.name,"per_layer_token_embd.weight",sizeof("per_layer_token_embd.weight"));
     const int32_t ids[]={2,0,0};
     int fd=atoi(getenv("IW_PLE_MODEL_FD"));
+    if(argc>1&&!strncmp(argv[1],"window",6)){
+        const unsigned char *mapped=mmap(NULL,192+128*90,PROT_READ,MAP_SHARED,fd,0);
+        if(mapped==MAP_FAILED)return 65;
+        ggml_backend_sched_set_eval_callback(NULL,NULL,NULL);
+        for(int i=0;i<64;i++){
+            int32_t batch[]={0,i%2?100:43,0}; /* 43 crosses the first page boundary */
+            ple_prefetch(&table,batch,3);
+            int rc=window_gather(&table,mapped,batch[1],!strcmp(argv[1],"window-overlap"));
+            if(rc)return rc;
+        }
+        return 0;
+    }
     const char *mapped=mmap(NULL,14,PROT_READ,MAP_SHARED|MAP_POPULATE,fd,0);
     if(mapped==MAP_FAILED)return 70;
     ggml_backend_sched_set_eval_callback(NULL,NULL,NULL);

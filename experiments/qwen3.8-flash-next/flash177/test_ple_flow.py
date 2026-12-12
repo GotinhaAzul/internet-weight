@@ -106,6 +106,49 @@ def check_native_hook(root):
             server.shutdown()
 
 
+
+def check_page_window(root):
+    if os.sysconf('SC_PAGE_SIZE') != 4096:
+        raise RuntimeError('The native window fixture assumes Linux 4 KiB pages.')
+    fixture=b'H'*192+bytes(1+(row+j)%251 for row in range(128) for j in range(90))
+    table=Table(hashlib.sha256(fixture).hexdigest(),128,90,192,len(fixture))
+    path=root/'window.bin'
+    path.write_bytes(fixture)
+    with open_verified(path,table) as f, make_server(f,table) as server:
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            with PLEClient(f'http://127.0.0.1:{server.server_port}',table) as c:
+                for overlap in (False,True):
+                    before=dict(c.stats)
+                    parent,child=socket.socketpair()
+                    with parent,child,os.fdopen(memfd('native-page-window',table.size),'rb') as local:
+                        fd=local.fileno()
+                        os.pwrite(fd,fixture[:table.start],0)
+                        env=dict(os.environ,LD_PRELOAD=str(root/'pager.so'),
+                                 IW_PLE_MODEL_FD=str(fd),IW_PLE_CONTROL_FD=str(child.fileno()),
+                                 IW_PLE_PAGE_WINDOW='1')
+                        env.pop('IW_SPARSE_CONTROL_FD',None)
+                        prog=[str(root/'probe'),'window-overlap' if overlap else 'window']
+                        with subprocess.Popen(prog,env=env,pass_fds=(fd,child.fileno()),stderr=subprocess.PIPE) as proc:
+                            child.close()
+                            parent.settimeout(5)
+                            supply(parent,fd,table,c,8192,evict=True)
+                            _,err=proc.communicate(timeout=4)
+                            assert os.fstat(fd).st_blocks*512==8192
+                            if overlap:
+                                assert proc.returncode==86 and b'before previous gather completed' in err, err
+                                assert c.stats['requests']-before['requests']==1
+                            else:
+                                assert proc.returncode==0 and err.count(b'IW_PLE rows=3')==64, err
+                                assert c.stats['requests']-before['requests']==64
+                                assert c.stats['response_body_bytes']-before['response_body_bytes']==65*90
+                                # Row 43's first 34 bytes share the permanent header page.
+                                assert os.pread(fd,56,4096)==bytes(56)
+                                assert os.pread(fd,90,9192)==fixture[9192:9282]
+        finally:
+            server.shutdown()
+
+
 def check_probe():
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
@@ -141,5 +184,6 @@ if __name__=='__main__':
     with tempfile.TemporaryDirectory() as tmp:
         check_transport(Path(tmp))
         check_native_hook(Path(tmp))
+        check_page_window(Path(tmp))
     check_probe()
-    print('PLE transport + client controller integration passed; warm cache, byte order, rejected IDs/identity/auth, native gather guard, and SSE token gate.')
+    print('PLE transport + client controller integration passed; warm cache, byte order, rejected IDs/identity/auth, native gather guard, bounded page-window replay, and SSE token gate.')

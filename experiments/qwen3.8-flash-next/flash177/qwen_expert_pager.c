@@ -35,6 +35,7 @@ void ple_prefetch(const struct ggml_tensor *t,const int32_t *ids,size_t n){
   f(t,ids,n);return;
  }
  if(!n||n>4096||t->ne[0]!=160||t->ne[1]!=320001536)fail("bad PLE row shape");
+ if(getenv("IW_PLE_PAGE_WINDOW")&&ple_ready)fail("PLE prefetch before previous gather completed");
  uint32_t count=n;
  for(size_t i=0;i<n;i++)if(ids[i]<0||ids[i]>=t->ne[1])fail("bad PLE row");
  int fd=atoi(s);put_exact(fd,&count,4);put_exact(fd,ids,n*4);await_yes(fd);
@@ -72,9 +73,19 @@ static bool eval(struct ggml_tensor*t,bool ask,void *ud){(void)ud;
    in the PLE memfd if a future loader stops prefetching the table. */
 static bool ple_eval(struct ggml_tensor *t, bool ask, void *ud){
  (void)ud;
- if(ask&&t->op==GGML_OP_GET_ROWS&&t->src[0]&&!strcmp(ggml_get_name(t->src[0]),"per_layer_token_embd.weight")){
-  if(!ple_ready)fail("PLE gather without remote row supply");
-  ple_ready=0;
+ if(t->op==GGML_OP_GET_ROWS&&t->src[0]&&!strcmp(ggml_get_name(t->src[0]),"per_layer_token_embd.weight")){
+  if(getenv("IW_PLE_PAGE_WINDOW")){
+   if(ask){
+    if(ple_ready!=1)fail("PLE gather without remote row supply");
+    ple_ready=2;
+    return true; /* b13046 invokes the post-compute callback after backend synchronization */
+   }
+   if(ple_ready!=2)fail("PLE gather completion without a pending gather");
+   ple_ready=0;
+  }else if(ask){
+   if(!ple_ready)fail("PLE gather without remote row supply");
+   ple_ready=0;
+  }
  }
  return !ask;
 }

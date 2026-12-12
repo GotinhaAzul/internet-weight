@@ -39,8 +39,46 @@ def check_core(path, quant, verify):
                 raise ValueError('Wrong pinned core GGUF checksum.')
 
 
-def supply(control, fd, table, client, max_allocated):
+class PLEPageWindow:
+    """Keep the current batch intact; reclaim other whole pages under pressure."""
+
+    def __init__(self, fd, table, limit):
+        self.fd, self.table, self.limit = fd, table, limit
+        self.page = os.sysconf('SC_PAGE_SIZE')
+        self.permanent = set(range((table.start + self.page - 1) // self.page))
+        self.pages = self.permanent.copy()
+        self.seen = set()
+        self.evicted = 0
+        self.punch = C.CDLL(None, use_errno=True).fallocate
+        self.punch.argtypes = (C.c_int, C.c_int, C.c_int64, C.c_int64)
+        self.punch.restype = C.c_int
+
+    def row_pages(self, idx):
+        offset = self.table.start + idx * self.table.stride
+        return range(offset // self.page, (offset + self.table.stride - 1) // self.page + 1)
+
+    def install(self, ids, client):
+        wanted = self.permanent.copy()
+        for idx in ids:
+            wanted.update(self.row_pages(idx))
+        if len(wanted) * self.page > self.limit:
+            raise MemoryError('This PLE batch alone exceeds the backing-page cap.')
+        if (len(self.pages) + len(wanted - self.pages)) * self.page > self.limit:
+            for page in sorted(self.pages - wanted):
+                if self.punch(self.fd, 3, page * self.page, self.page):  # KEEP_SIZE | PUNCH_HOLE
+                    code = C.get_errno()
+                    raise OSError(code, os.strerror(code))
+                self.evicted += 1
+            self.pages.intersection_update(wanted)
+            self.seen = {idx for idx in self.seen if all(p in self.pages for p in self.row_pages(idx))}
+        count = install_rows(self.fd, self.table, self.seen, ids, client)
+        self.pages.update(wanted)
+        return count
+
+
+def supply(control, fd, table, client, max_allocated, *, evict=False):
     seen = set()
+    window = PLEPageWindow(fd, table, max_allocated) if evict else None
     while (header := receive(control, 4)) is not None:
         n, = struct.unpack('<I', header)
         if not 1 <= n <= MAX_ROWS:
@@ -52,13 +90,14 @@ def supply(control, fd, table, client, max_allocated):
         if max(ids) >= table.rows:
             raise ValueError('Bad PLE row index')
         t = time.monotonic()
-        count = install_rows(fd, table, seen, ids, client)
+        count = window.install(ids, client) if window else install_rows(fd, table, seen, ids, client)
         allocated = os.fstat(fd).st_blocks * 512
         if allocated > max_allocated:
             raise MemoryError(f'PLE backing pages reached the {max_allocated}-byte cap; restart the server to clear them.')
         control.sendall(b'Y')
         emit('ple_batch', requested=n, rows=count, data_bytes=count * table.stride,
-             allocated_bytes=allocated, supply_ms=round((time.monotonic()-t)*1000, 3))
+             allocated_bytes=allocated, evicted_pages_total=window.evicted if window else 0,
+             supply_ms=round((time.monotonic()-t)*1000, 3))
 
 
 def run(a):
@@ -88,8 +127,10 @@ def run(a):
                                IW_PLE_CONTROL_FD=str(child.fileno()), LD_PRELOAD=str(hook),
                                LD_LIBRARY_PATH=str(backend.parent) + (':' + os.environ['LD_LIBRARY_PATH']
                                                 if os.environ.get('LD_LIBRARY_PATH') else ''))
-                    for key in ('IW_PLE_TOKEN', 'IW_SPARSE_MODEL_FD', 'IW_SPARSE_CONTROL_FD'):
+                    for key in ('IW_PLE_TOKEN', 'IW_SPARSE_MODEL_FD', 'IW_SPARSE_CONTROL_FD', 'IW_PLE_PAGE_WINDOW'):
                         env.pop(key, None)
+                    if a.ple_evict:
+                        env['IW_PLE_PAGE_WINDOW'] = '1'
                     cmd = [str(backend), '-m', str(model), '--alias', f'qwen3.8-fn-{a.quant.lower()}-ple',
                            '--host', '127.0.0.1', '--port', str(a.port), '-c', str(a.context),
                            '-np', '1', '-ngl', a.gpu_layers, '--n-cpu-moe', str(a.cpu_moe_layers), '-t', str(a.threads),
@@ -98,7 +139,7 @@ def run(a):
                     with subprocess.Popen(cmd, env=env, pass_fds=(fd, child.fileno())) as proc:
                         child.close()
                         try:
-                            supply(parent, fd, table, client, a.ple_cache_mib * 1024**2)
+                            supply(parent, fd, table, client, a.ple_cache_mib * 1024**2, evict=a.ple_evict)
                             code = proc.wait(timeout=15)
                             if code:
                                 raise RuntimeError(f'llama-server exited with code {code}.')
@@ -130,7 +171,11 @@ def main():
     p.add_argument('--threads', type=int, default=4)
     p.add_argument('--port', type=int, default=8080)
     p.add_argument('--ple-cache-mib', type=int, default=192)
+    p.add_argument('--ple-evict', action='store_true',
+                   help='Experimental: reuse capped backing pages on the CPU path')
     a = p.parse_args()
+    if a.ple_evict and a.gpu_layers != '0':
+        p.error('--ple-evict is only validated with CPU gathers; use --gpu-layers 0.')
     if not (256 <= a.context <= 8192 and (a.gpu_layers=='all' or a.gpu_layers in {str(n) for n in range(49)})
             and 0 <= a.cpu_moe_layers <= 48 and 1 <= a.threads <= 128
             and 1 <= a.port <= 65535 and 8 <= a.ple_cache_mib <= 1024):

@@ -168,9 +168,22 @@ The GPU configuration below is a proposed starting point, not a claim it fits.
    RAM-backed mapping. No second shard is saved on the client. Physical
    allocation is page-granular, not 90 bytes per row. The sample cache has
    a cap and aborts instead of decoding over missing data. It does not evict
-   rows while the graph may still read them. The default cap is suitable
-   for short tests; restart between larger runs as needed. Log cold load
-   separately; do not run in parallel with the baseline when comparing.
+   rows by default; restart between larger runs as needed. The opt-in
+   `--ple-evict` mode currently requires `--gpu-layers 0`. It punches only
+   whole pages outside the incoming batch and preserves the GGUF header.
+   A batch is not acknowledged if it cannot fit in the configured cap.
+   To avoid invalidating an in-flight read, the native hook rejects a second
+   prefetch until the [pinned scheduler's post-compute callback](https://github.com/ggml-org/llama.cpp/blob/b13046/ggml/src/ggml-backend.cpp#L2334-L2360)
+   has confirmed the previous gather completed. If the backend changes, verify
+   that contract again. Bulk eviction can stall; CPU fixture results
+   are not evidence for full-model or GPU execution.
+   Log cold load separately; do not run in parallel with the baseline.
+
+   On Linux with 4 KiB pages, `python3 flash177/test_ple_flow.py` confirmed
+   64 native shared-mmap fixture gathers with byte-exact re-fetches across
+   a page boundary, 63 page evictions, and a measured 8 KiB backing cap.
+   It also confirmed that a prefetch issued before gather completion fails
+   closed. See [fixture evidence](evidence/ple-page-window.json).
 
 3. Run the strict chat-speed gate on three distinct prompts, first with
    direct local mmap of **both** shards, then with the new prototype.
