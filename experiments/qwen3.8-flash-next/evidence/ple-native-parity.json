@@ -1,0 +1,33 @@
+{
+  "scope": "Actual pinned IQ4_NL expert-independent PLE rows; real ggml CPU scheduler and GET_ROWS compared with compact local reference; no model inference.",
+  "read_rows": 28,
+  "row_bytes": 90,
+  "native_gather_passes": 12,
+  "batch": 16,
+  "row_fixture_sha256": "8c4d0a7bab7d12fb9294c18e295e6c8c085b2f5522e401701fe85c438425c6eb",
+  "client_cap_bytes": 81920,
+  "tests": [
+    {
+      "skipped_prefetch": false,
+      "exit_code": 0,
+      "output_bytes": 122880,
+      "output_sha256": "8835c3b44c02acf32234a5cfe8866e2349a845336ee85df171e46ca5385d1133",
+      "peak_backing_bytes": 81920,
+      "evicted_pages": 89,
+      "requests": 12,
+      "request_body_bytes": 432,
+      "response_body_bytes": 9720
+    },
+    {
+      "skipped_prefetch": true,
+      "exit_code": 86,
+      "output_bytes": 0,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "peak_backing_bytes": 0,
+      "evicted_pages": 0,
+      "requests": 0,
+      "request_body_bytes": 0,
+      "response_body_bytes": 0
+    }
+  ]
+}

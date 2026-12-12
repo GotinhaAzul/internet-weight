@@ -253,6 +253,20 @@ The GPU configuration below is a proposed starting point, not a claim it fits.
    python3 "$p/flash177/bench_ple_page_pressure.py" --baseline-controller "$PWD/.tmp/bulk.py"
    ```
 
+   A separate [native numerical parity test](evidence/ple-native-parity.json)
+   fetched 28 real pinned IQ4_NL rows and ran the same CPU `GET_ROWS`
+   operation against both the sparse HTTP-fed table and a compact local
+   reference. Across 12 batches, 30,720 float32 values matched bit for bit,
+   including reordered/duplicate indices and cross-page re-fetch after
+   eviction. The backing stayed at or below 80 KiB; 89 pages were evicted.
+   Skipping prefetch failed closed (exit 86) before output. This verifies
+   actual GGML gather parity, not same-quant full-model token parity.
+
+   ```sh
+   mkdir -p .tmp
+   python3 flash177/test_ple_native_parity.py --backend-dir /path/to/llama-b13046 --work-dir .tmp
+   ```
+
 3. Run the strict chat-speed gate on three distinct prompts, first with
    direct local mmap of **both** shards, then with the new prototype.
    Verify the same quant and greedy output hashes on the same prompts as a quality
