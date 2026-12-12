@@ -42,7 +42,7 @@ int main(void) {
     ggml_backend_sched_set_eval_callback(sched,NULL,NULL);
     C(ggml_backend_sched_alloc_graph(sched,g));
     float sv[experts], xv[dim], zv[dim*8];
-    for (int i=0; i<experts; i++) sv[i] = i;
+    for (int i=0; i<experts; i++) sv[i] = (i >= 92 && i < 100) ? (float)i : -1.0f;
     for (int i=0; i<dim; i++) xv[i] = i + 1;
     ggml_backend_tensor_set(scores,sv,0,sizeof(sv));
     ggml_backend_tensor_set(x,xv,0,sizeof(xv));
