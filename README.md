@@ -12,6 +12,8 @@ checkpoint into RAM or writing model weights to disk.
 
 ## Start here: local, hybrid, or web
 
+Run `python3 iw.py recipes` to list the [named launch recipes](RECIPES.md).
+
 | What you want | Use this |
 | --- | --- |
 | **Run a GGUF you already downloaded** | [Local GGUF](GUIDE.md#run-a-local-gguf). Keep the file on SSD and, if your backend supports it, offload layers to the GPU. No web weights. |
