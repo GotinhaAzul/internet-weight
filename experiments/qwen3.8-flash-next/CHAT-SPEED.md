@@ -122,6 +122,32 @@ header SHA-256 and body length; the trusted server returns rows in request order
   75 ms for the remote operation; at 6 tok/s, about 33 ms. Report p95 as
   well as the average. Cold start and warm-process TTFT are separate.
 
+## Diagnose mmap page residency on the target host
+
+After the first full-model run, capture the Q2_0 host expert page cache
+before and after the measured prompts (or after checksum verification if
+you want to see how much of that initial warmth survives). The diagnostic
+uses Linux [mincore](https://man7.org/linux/man-pages/man2/mincore.2.html)
+before reading the pinned header and reports separate embedding, CPU
+expert and GPU-intended **file-cache** groups. It does not warm tensor
+pages to measure them or clear system caches. The header read afterward
+can touch the initial 16 MiB. Run it as the owner of the local core;
+it refuses sparse/underallocated production input and does not hash all
+weights. The paired gate still performs full checksum validation.
+
+```sh
+python3 flash177/q2_residency.py --core /path/to/Q2_0-00001-of-00002.gguf \
+  --libggml-base /path/to/libggml-base.so --cpu-moe-layers 36
+```
+
+This is a snapshot, not a prediction of the next route or a VRAM reading.
+Low CPU expert residency is a reason to measure page faults and storage
+during inference; high file residency doesn't guarantee adequate bandwidth
+or GPU placement. A [sparse tmpfs fixture](evidence/q2-residency-fixture.json)
+with authentic header offsets confirmed exact deltas of 2 embedding, 7
+expert and 3 GPU-intended pages; the same fake file was rejected by the
+production input gate. No desktop or storage speed was measured.
+
 ## CPU expert kernel timing, not model speed
 
 A pinned b13046 CPU microbenchmark used native `MUL_MAT_ID` for Q2_0
