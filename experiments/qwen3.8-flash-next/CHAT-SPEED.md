@@ -435,3 +435,17 @@ python3 flash177/bench_ple_row_transport.py  # real sampled CDN rows, not the wh
 Sources: [pinned Q2_0 allocation](https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/blob/ed59f92082b1e93c0e96d60a8b11aab089b52f09/tensor-allocation/Qwen3.8-Flash-Next-GSQ-RCO-Q2_0-00001-of-00002.rco-allocation.txt)
 · [pinned PLE graph and lookup](https://github.com/ggml-org/llama.cpp/blob/b13046/src/models/qwen4exp.cpp#L1315-L1445)
 · [Engram lookup prior art](https://arxiv.org/abs/2601.07372).
+
+### A cheap decode predictor does not remove the network tail
+
+[Replay evidence](evidence/ple-decode-predictions.json): on 454 positions of
+held-out authored English/Python text with the pinned Qwen tokenizer and table
+geometry, an eight-candidate n-gram predictor covered the exact row set 20.3%
+of the time. It sent an extra 11,520 response bytes per position before fallback,
+compared with the unspeculated 1,440 bytes. Even with perfect overlap, modeled
+p95 wait stayed at the full 50 ms RTT. A 16-candidate cap covered 21.4%.
+
+The replay verifies exact fallback gathers with synthetic row values; it does
+not measure model continuations, live HTTP, or a trained draft model. Keep
+speculation out of the production path until a candidate can demonstrate useful
+coverage and end-to-end overlap on real decode.

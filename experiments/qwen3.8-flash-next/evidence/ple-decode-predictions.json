@@ -1,0 +1,224 @@
+{
+  "scope": "Pinned Q2_0 PLE geometry and b13046 tokenizer on authored English and Python text; leave one domain out; no Qwen generation, actual network, or independent draft model.",
+  "baseline_demand_bytes_per_token": 1440,
+  "short_or_late_speculation": "Not tested; perfect completion before demand was assumed.",
+  "exact_fallback_test": "Synthetic 90-byte rows; final gather requests only authoritative IDs in original order.",
+  "results_by_candidate_cap": {
+    "1": {
+      "pooled": {
+        "decode_positions": 454,
+        "no_demand_http_fraction": 0.04405286343612335,
+        "candidate_token_hit_fraction": 0.04405286343612335,
+        "mean_speculative_response_bytes_per_token": 1440,
+        "max_speculative_response_bytes_per_token": 1440,
+        "mean_fallback_response_bytes_per_token": 1376.5638766519824,
+        "optimistic_mean_decode_wait_ms_at_50ms_RTT": 47.797356828193834,
+        "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+      },
+      "held_out_domains": {
+        "support": {
+          "decode_positions": 104,
+          "no_demand_http_fraction": 0.07692307692307693,
+          "candidate_token_hit_fraction": 0.07692307692307693,
+          "mean_speculative_response_bytes_per_token": 1440,
+          "max_speculative_response_bytes_per_token": 1440,
+          "mean_fallback_response_bytes_per_token": 1329.2307692307693,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 46.15384615384615,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        },
+        "code": {
+          "decode_positions": 112,
+          "no_demand_http_fraction": 0.008928571428571428,
+          "candidate_token_hit_fraction": 0.008928571428571428,
+          "mean_speculative_response_bytes_per_token": 1440,
+          "max_speculative_response_bytes_per_token": 1440,
+          "mean_fallback_response_bytes_per_token": 1427.142857142857,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 49.55357142857143,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        },
+        "story": {
+          "decode_positions": 105,
+          "no_demand_http_fraction": 0.06666666666666667,
+          "candidate_token_hit_fraction": 0.06666666666666667,
+          "mean_speculative_response_bytes_per_token": 1440,
+          "max_speculative_response_bytes_per_token": 1440,
+          "mean_fallback_response_bytes_per_token": 1344.0,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 46.666666666666664,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        },
+        "math": {
+          "decode_positions": 133,
+          "no_demand_http_fraction": 0.03007518796992481,
+          "candidate_token_hit_fraction": 0.03007518796992481,
+          "mean_speculative_response_bytes_per_token": 1440,
+          "max_speculative_response_bytes_per_token": 1440,
+          "mean_fallback_response_bytes_per_token": 1396.6917293233082,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 48.49624060150376,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        }
+      }
+    },
+    "4": {
+      "pooled": {
+        "decode_positions": 454,
+        "no_demand_http_fraction": 0.13876651982378854,
+        "candidate_token_hit_fraction": 0.13876651982378854,
+        "mean_speculative_response_bytes_per_token": 5760,
+        "max_speculative_response_bytes_per_token": 5760,
+        "mean_fallback_response_bytes_per_token": 1240.1762114537446,
+        "optimistic_mean_decode_wait_ms_at_50ms_RTT": 43.06167400881058,
+        "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+      },
+      "held_out_domains": {
+        "support": {
+          "decode_positions": 104,
+          "no_demand_http_fraction": 0.20192307692307693,
+          "candidate_token_hit_fraction": 0.20192307692307693,
+          "mean_speculative_response_bytes_per_token": 5760,
+          "max_speculative_response_bytes_per_token": 5760,
+          "mean_fallback_response_bytes_per_token": 1149.2307692307693,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 39.90384615384615,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        },
+        "code": {
+          "decode_positions": 112,
+          "no_demand_http_fraction": 0.03571428571428571,
+          "candidate_token_hit_fraction": 0.03571428571428571,
+          "mean_speculative_response_bytes_per_token": 5760,
+          "max_speculative_response_bytes_per_token": 5760,
+          "mean_fallback_response_bytes_per_token": 1388.5714285714287,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 48.214285714285715,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        },
+        "story": {
+          "decode_positions": 105,
+          "no_demand_http_fraction": 0.1619047619047619,
+          "candidate_token_hit_fraction": 0.1619047619047619,
+          "mean_speculative_response_bytes_per_token": 5760,
+          "max_speculative_response_bytes_per_token": 5760,
+          "mean_fallback_response_bytes_per_token": 1206.857142857143,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 41.904761904761905,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        },
+        "math": {
+          "decode_positions": 133,
+          "no_demand_http_fraction": 0.15789473684210525,
+          "candidate_token_hit_fraction": 0.15789473684210525,
+          "mean_speculative_response_bytes_per_token": 5760,
+          "max_speculative_response_bytes_per_token": 5760,
+          "mean_fallback_response_bytes_per_token": 1212.6315789473683,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 42.10526315789473,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        }
+      }
+    },
+    "8": {
+      "pooled": {
+        "decode_positions": 454,
+        "no_demand_http_fraction": 0.2026431718061674,
+        "candidate_token_hit_fraction": 0.2026431718061674,
+        "mean_speculative_response_bytes_per_token": 11520,
+        "max_speculative_response_bytes_per_token": 11520,
+        "mean_fallback_response_bytes_per_token": 1148.1938325991189,
+        "optimistic_mean_decode_wait_ms_at_50ms_RTT": 39.86784140969163,
+        "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+      },
+      "held_out_domains": {
+        "support": {
+          "decode_positions": 104,
+          "no_demand_http_fraction": 0.3076923076923077,
+          "candidate_token_hit_fraction": 0.3076923076923077,
+          "mean_speculative_response_bytes_per_token": 11520,
+          "max_speculative_response_bytes_per_token": 11520,
+          "mean_fallback_response_bytes_per_token": 996.9230769230769,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 34.61538461538461,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        },
+        "code": {
+          "decode_positions": 112,
+          "no_demand_http_fraction": 0.0625,
+          "candidate_token_hit_fraction": 0.0625,
+          "mean_speculative_response_bytes_per_token": 11520,
+          "max_speculative_response_bytes_per_token": 11520,
+          "mean_fallback_response_bytes_per_token": 1350,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 46.875,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        },
+        "story": {
+          "decode_positions": 105,
+          "no_demand_http_fraction": 0.2571428571428571,
+          "candidate_token_hit_fraction": 0.2571428571428571,
+          "mean_speculative_response_bytes_per_token": 11520,
+          "max_speculative_response_bytes_per_token": 11520,
+          "mean_fallback_response_bytes_per_token": 1069.7142857142858,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 37.142857142857146,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        },
+        "math": {
+          "decode_positions": 133,
+          "no_demand_http_fraction": 0.19548872180451127,
+          "candidate_token_hit_fraction": 0.19548872180451127,
+          "mean_speculative_response_bytes_per_token": 11520,
+          "max_speculative_response_bytes_per_token": 11520,
+          "mean_fallback_response_bytes_per_token": 1158.4962406015038,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 40.225563909774436,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        }
+      }
+    },
+    "16": {
+      "pooled": {
+        "decode_positions": 454,
+        "no_demand_http_fraction": 0.21365638766519823,
+        "candidate_token_hit_fraction": 0.21365638766519823,
+        "mean_speculative_response_bytes_per_token": 23040,
+        "max_speculative_response_bytes_per_token": 23040,
+        "mean_fallback_response_bytes_per_token": 1132.3348017621145,
+        "optimistic_mean_decode_wait_ms_at_50ms_RTT": 39.31718061674009,
+        "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+      },
+      "held_out_domains": {
+        "support": {
+          "decode_positions": 104,
+          "no_demand_http_fraction": 0.33653846153846156,
+          "candidate_token_hit_fraction": 0.33653846153846156,
+          "mean_speculative_response_bytes_per_token": 23040,
+          "max_speculative_response_bytes_per_token": 23040,
+          "mean_fallback_response_bytes_per_token": 955.3846153846154,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 33.17307692307692,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        },
+        "code": {
+          "decode_positions": 112,
+          "no_demand_http_fraction": 0.0625,
+          "candidate_token_hit_fraction": 0.0625,
+          "mean_speculative_response_bytes_per_token": 23040,
+          "max_speculative_response_bytes_per_token": 23040,
+          "mean_fallback_response_bytes_per_token": 1350,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 46.875,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        },
+        "story": {
+          "decode_positions": 105,
+          "no_demand_http_fraction": 0.2571428571428571,
+          "candidate_token_hit_fraction": 0.2571428571428571,
+          "mean_speculative_response_bytes_per_token": 23040,
+          "max_speculative_response_bytes_per_token": 23040,
+          "mean_fallback_response_bytes_per_token": 1069.7142857142858,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 37.142857142857146,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        },
+        "math": {
+          "decode_positions": 133,
+          "no_demand_http_fraction": 0.21052631578947367,
+          "candidate_token_hit_fraction": 0.21052631578947367,
+          "mean_speculative_response_bytes_per_token": 23040,
+          "max_speculative_response_bytes_per_token": 23040,
+          "mean_fallback_response_bytes_per_token": 1136.842105263158,
+          "optimistic_mean_decode_wait_ms_at_50ms_RTT": 39.473684210526315,
+          "optimistic_p95_decode_wait_ms_at_50ms_RTT": 50
+        }
+      }
+    }
+  }
+}
