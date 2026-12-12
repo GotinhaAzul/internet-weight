@@ -1,0 +1,124 @@
+{
+  "scope": "Production HTTP row protocol and memfd writes; 512 generated token positions, 16 distinct generated rows each. Fixed additive delay per POST, localhost only. No Qwen graph, CPU/GPU prefill or disk timed.",
+  "prompt_positions": 512,
+  "heads_per_position": 16,
+  "table_shape": {
+    "identity": "316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113",
+    "rows": 320001536,
+    "stride": 90,
+    "start": 192,
+    "size": 28800138432
+  },
+  "trial_count": 5,
+  "seed": 177038,
+  "results": [
+    {
+      "added_delay_ms": 50,
+      "ubatch_tokens": 32,
+      "samples_ms": [
+        956.534,
+        891.125,
+        876.15,
+        874.038,
+        868.415
+      ],
+      "median_ms": 876.15,
+      "max_ms": 956.534,
+      "backing_bytes": 34250752,
+      "verified_exact_rows_per_trial": 8192,
+      "requests": 16,
+      "request_body_bytes": 32768,
+      "response_body_bytes": 737280
+    },
+    {
+      "added_delay_ms": 50,
+      "ubatch_tokens": 128,
+      "samples_ms": [
+        251.114,
+        247.562,
+        248.11,
+        279.133,
+        286.096
+      ],
+      "median_ms": 251.114,
+      "max_ms": 286.096,
+      "backing_bytes": 34250752,
+      "verified_exact_rows_per_trial": 8192,
+      "requests": 4,
+      "request_body_bytes": 32768,
+      "response_body_bytes": 737280
+    },
+    {
+      "added_delay_ms": 50,
+      "ubatch_tokens": 256,
+      "samples_ms": [
+        141.171,
+        141.921,
+        143.227,
+        142.447,
+        145.036
+      ],
+      "median_ms": 142.447,
+      "max_ms": 145.036,
+      "backing_bytes": 34250752,
+      "verified_exact_rows_per_trial": 8192,
+      "requests": 2,
+      "request_body_bytes": 32768,
+      "response_body_bytes": 737280
+    },
+    {
+      "added_delay_ms": 100,
+      "ubatch_tokens": 32,
+      "samples_ms": [
+        1670.05,
+        1714.896,
+        1707.578,
+        1678.239,
+        1675.3
+      ],
+      "median_ms": 1678.239,
+      "max_ms": 1714.896,
+      "backing_bytes": 34250752,
+      "verified_exact_rows_per_trial": 8192,
+      "requests": 16,
+      "request_body_bytes": 32768,
+      "response_body_bytes": 737280
+    },
+    {
+      "added_delay_ms": 100,
+      "ubatch_tokens": 128,
+      "samples_ms": [
+        459.864,
+        454.931,
+        456.255,
+        528.378,
+        512.371
+      ],
+      "median_ms": 459.864,
+      "max_ms": 528.378,
+      "backing_bytes": 34250752,
+      "verified_exact_rows_per_trial": 8192,
+      "requests": 4,
+      "request_body_bytes": 32768,
+      "response_body_bytes": 737280
+    },
+    {
+      "added_delay_ms": 100,
+      "ubatch_tokens": 256,
+      "samples_ms": [
+        256.655,
+        244.772,
+        247.34,
+        243.538,
+        246.735
+      ],
+      "median_ms": 246.735,
+      "max_ms": 256.655,
+      "backing_bytes": 34250752,
+      "verified_exact_rows_per_trial": 8192,
+      "requests": 2,
+      "request_body_bytes": 32768,
+      "response_body_bytes": 737280
+    }
+  ]
+}

@@ -131,6 +131,7 @@ def main():
     p.add_argument('--gpu-layers',default='0')
     p.add_argument('--cpu-moe-layers',type=int,default=0)
     p.add_argument('--threads',type=int,default=4)
+    p.add_argument('--prefill-ubatch',type=int,choices=(32,64,128,256),default=32)
     p.add_argument('--timeout',type=int,default=90)
     p.add_argument('--startup-timeout',type=int,default=180)
     a=p.parse_args()
@@ -183,7 +184,8 @@ def main():
                  '--backend',str(backend),'--hook',str(a.hook.resolve(strict=True)),
                  '--core',str(core),'--quant',a.quant,'--ple-row-url',a.ple_row_url,
                  '--work-dir',str(tmp),'--context',str(a.context),'--port',str(a.port),
-                 '--gpu-layers',a.gpu_layers,'--cpu-moe-layers',str(a.cpu_moe_layers),'--threads',str(a.threads)]
+                 '--gpu-layers',a.gpu_layers,'--cpu-moe-layers',str(a.cpu_moe_layers),'--threads',str(a.threads),
+                 '--prefill-ubatch',str(a.prefill_ubatch)]
             if os.environ.get('IW_PLE_TOKEN'):
                 env['IW_PLE_TOKEN']=os.environ['IW_PLE_TOKEN']
         candidate,offset=execute(cmd,env,a.port,prompts,a,work/'pair-candidate.log')
@@ -193,7 +195,7 @@ def main():
     print(json.dumps({'scope':'local smoke, not Qwen' if smoke else 'matched same-shard Qwen3.8 FN',
          'build':13046,'quant':a.quant,'pinned_core_sha256':CORES[a.quant][1] if not smoke else None,
          'weight_verification_s':check_s,'load_is_not_cold_os_cache':True,
-         'settings':{k:getattr(a,k) for k in ('context','cpu_moe_layers','gpu_layers','threads')},
+         'settings':{k:getattr(a,k) for k in ('context','cpu_moe_layers','gpu_layers','threads','prefill_ubatch')},
          'local':local,'candidate':candidate,'row_receipt':receipt,**result},indent=2))
     return int(not result['same_greedy_output' if smoke else 'meets_full_qwen_target'])
 

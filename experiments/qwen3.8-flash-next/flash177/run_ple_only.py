@@ -126,10 +126,11 @@ def supply(control, fd, table, client, max_allocated, *, evict=False):
 
 def server_command(backend, model, a, alias):
     """Share exactly the same inference switches with the local parity control."""
+    ubatch = a.prefill_ubatch
     return [str(backend), '-m', str(model), '--alias', alias,
             '--host', '127.0.0.1', '--port', str(a.port), '-c', str(a.context),
             '-np', '1', '-ngl', a.gpu_layers, '--n-cpu-moe', str(a.cpu_moe_layers), '-t', str(a.threads),
-            '-b', '64', '-ub', '32', '--lazy-mode', 'on', '--fit', 'off',
+            '-b', str(max(64, ubatch)), '-ub', str(ubatch), '--lazy-mode', 'on', '--fit', 'off',
             '--no-repack', '--no-warmup', '--cache-ram', '0', '--load-mode', 'mmap']
 
 
@@ -198,6 +199,8 @@ def main():
     p.add_argument('--gpu-layers', default='0', help='Layer count, or all')
     p.add_argument('--cpu-moe-layers', type=int, default=0)
     p.add_argument('--threads', type=int, default=4)
+    p.add_argument('--prefill-ubatch', type=int, choices=(32,64,128,256), default=32,
+                   help='Experimental prefill microbatch; defaults to 32 tokens')
     p.add_argument('--port', type=int, default=8080)
     p.add_argument('--ple-cache-mib', type=int, default=192)
     p.add_argument('--ple-evict', action='store_true',

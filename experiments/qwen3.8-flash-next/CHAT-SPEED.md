@@ -178,6 +178,34 @@ python3 flash177/bench_ple_rtt.py
 
 [Raw transport measurements](evidence/ple-rtt-budget.json).
 
+## Prompt prefill: the number of requests matters
+
+In a loopback replay, 512 generated prompt positions requested 16 rows
+each. The same 8,192 rows were installed and checked byte for byte under
+every policy. The HTTP connection was warm but the client row cache was
+empty. Using the protocol ceiling of 4,096 rows per POST, increasing
+microbatch size from 32 to 256 positions cut 16 serialized POSTs to 2
+with no extra traffic (737,280 response-body bytes) or backing pages.
+
+| Fixed delay per POST | 32 positions | 128 positions | 256 positions |
+|---:|---:|---:|---:|
+| 50 ms | 876 ms | 251 ms | 142 ms |
+| 100 ms | 1,678 ms | 460 ms | 247 ms |
+
+Five trials per cell, median HTTP-plus-install time. These are generated
+rows, not measured prompt TTFT; the replay does not run tokenizer, model,
+GPU, or disk work. Bigger batches can increase runtime buffers, change
+kernel behavior and change exact greedy outputs between different settings.
+Try `--prefill-ubatch 128` first in the paired gate: it sets the same
+batching on both arms. Default stays at 32. Requests with a short prompt
+that already fits in one batch do not gain from this change. The input
+knob was exercised in a local LFM smoke at 256; Qwen prefill must still
+be measured. See [replay data](evidence/ple-prefill-batches.json).
+
+```sh
+python3 flash177/bench_ple_prefill_batches.py
+```
+
 ## Test the prototype
 
 Check `cat /proc/swaps` before downloading: Linux swap, including zram, is rejected. Use shared-library [llama.cpp b13046](https://github.com/ggml-org/llama.cpp/releases/tag/b13046)
