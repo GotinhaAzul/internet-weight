@@ -1,5 +1,6 @@
 """Experimental persistent llama-server: core local, only PLE lookups remote."""
 import argparse
+from collections import OrderedDict
 import ctypes as C
 import hashlib
 import os
@@ -46,7 +47,7 @@ class PLEPageWindow:
         self.fd, self.table, self.limit = fd, table, limit
         self.page = os.sysconf('SC_PAGE_SIZE')
         self.permanent = set(range((table.start + self.page - 1) // self.page))
-        self.pages = self.permanent.copy()
+        self.pages = OrderedDict((p, set()) for p in self.permanent)
         self.seen = set()
         self.evicted = 0
         self.punch = C.CDLL(None, use_errno=True).fallocate
@@ -57,22 +58,44 @@ class PLEPageWindow:
         offset = self.table.start + idx * self.table.stride
         return range(offset // self.page, (offset + self.table.stride - 1) // self.page + 1)
 
+    def evict_page(self, page):
+        if self.punch(self.fd, 3, page * self.page, self.page):  # KEEP_SIZE | PUNCH_HOLE
+            code = C.get_errno()
+            raise OSError(code, os.strerror(code))
+        for idx in self.pages.pop(page):
+            self.seen.remove(idx)
+            for neighbor in self.row_pages(idx):
+                if neighbor != page:
+                    self.pages[neighbor].remove(idx)
+        self.evicted += 1
+
     def install(self, ids, client):
         wanted = self.permanent.copy()
-        for idx in ids:
+        unique = set(ids)
+        for idx in unique:
             wanted.update(self.row_pages(idx))
-        if len(wanted) * self.page > self.limit:
+        limit_pages = self.limit // self.page
+        if len(wanted) > limit_pages:
             raise MemoryError('This PLE batch alone exceeds the backing-page cap.')
-        if (len(self.pages) + len(wanted - self.pages)) * self.page > self.limit:
-            for page in sorted(self.pages - wanted):
-                if self.punch(self.fd, 3, page * self.page, self.page):  # KEEP_SIZE | PUNCH_HOLE
-                    code = C.get_errno()
-                    raise OSError(code, os.strerror(code))
-                self.evicted += 1
-            self.pages.intersection_update(wanted)
-            self.seen = {idx for idx in self.seen if all(p in self.pages for p in self.row_pages(idx))}
+        excess = len(self.pages) + sum(page not in self.pages for page in wanted) - limit_pages
+        if excess > 0:
+            victims = []
+            for page in self.pages:
+                if page not in wanted:
+                    victims.append(page)
+                    if len(victims) == excess:
+                        break
+            if len(victims) != excess:
+                raise RuntimeError('Not enough unpinned backing pages.')
+            for page in victims:
+                self.evict_page(page)
+        new = unique - self.seen
         count = install_rows(self.fd, self.table, self.seen, ids, client)
-        self.pages.update(wanted)
+        for idx in new:
+            for page in self.row_pages(idx):
+                self.pages.setdefault(page, set()).add(idx)
+        for page in sorted(wanted - self.permanent):
+            self.pages.move_to_end(page)
         return count
 
 

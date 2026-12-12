@@ -175,8 +175,9 @@ The GPU configuration below is a proposed starting point, not a claim it fits.
    To avoid invalidating an in-flight read, the native hook rejects a second
    prefetch until the [pinned scheduler's post-compute callback](https://github.com/ggml-org/llama.cpp/blob/b13046/ggml/src/ggml-backend.cpp#L2334-L2360)
    has confirmed the previous gather completed. If the backend changes, verify
-   that contract again. Bulk eviction can stall; CPU fixture results
-   are not evidence for full-model or GPU execution.
+   that contract again. The controller now evicts only the pages needed
+   for the incoming batch, oldest first; it never drops a page that batch
+   uses. CPU fixture results are not evidence for full-model or GPU execution.
    Log cold load separately; do not run in parallel with the baseline.
 
    On Linux with 4 KiB pages, `python3 flash177/test_ple_flow.py` confirmed
@@ -184,6 +185,27 @@ The GPU configuration below is a proposed starting point, not a claim it fits.
    a page boundary, 63 page evictions, and a measured 8 KiB backing cap.
    It also confirmed that a prefetch issued before gather completion fails
    closed. See [fixture evidence](evidence/ple-page-window.json).
+
+   A separate [pressure replay](evidence/ple-page-pressure.json) measured
+   the previous bulk eviction versus incremental eviction at 8, 64 and
+   192 MiB. At 192 MiB, the first pressured 16-row request took 155–167 ms
+   with bulk eviction and 0.195–0.201 ms with incremental eviction
+   (three paired seeds). Worst case across the three 300-batch trials
+   was 166.94 ms versus 0.448 ms. Incremental eviction removed at most
+   12 pages per batch versus 49,140, and increased typical pressure-batch
+   cost by doing that work in smaller pieces. Both policies checked all
+   rows byte-for-byte via shared mmap and respected the backing cap.
+   Only controller installation was timed; these are generated rows,
+   not a model run, and Python bookkeeping isn't included in the cap.
+
+   Reproduce from the repository root:
+
+   ```sh
+   p=experiments/qwen3.8-flash-next
+   mkdir -p .tmp
+   git show d83cc5f6c1f90d01b03aa211037f5524a360675a:"$p/flash177/run_ple_only.py" > .tmp/bulk.py
+   python3 "$p/flash177/bench_ple_page_pressure.py" --baseline-controller "$PWD/.tmp/bulk.py"
+   ```
 
 3. Run the strict chat-speed gate on three distinct prompts, first with
    direct local mmap of **both** shards, then with the new prototype.
