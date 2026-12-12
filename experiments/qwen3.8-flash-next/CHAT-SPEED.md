@@ -257,6 +257,31 @@ be measured. See [replay data](evidence/ple-prefill-batches.json).
 python3 flash177/bench_ple_prefill_batches.py
 ```
 
+## The table server also needs warm storage
+
+The PLE reply can be small while the table reader still touches many
+disk pages. A [guest-cache experiment](evidence/ple-cold-storage.json)
+used a 64 MiB disposable file on cloud ext4 virtual storage, verified
+warm/cold page residency with mincore, and checked every returned byte.
+It evicted only the fixture's own cache via per-file advice.
+
+| Sample rows | Reply payload | Median guest cold storage read | Median warm serial gather | Median cold serial gather | Median cold 4-worker gather |
+|---:|---:|---:|---:|---:|---:|
+| 16 | 1,440 B | 65,536 B | 0.008 ms | 1.42 ms | 0.82 ms |
+| 512 | 46,080 B | 2,107,392 B | 0.26 ms | 59.92 ms | 22.27 ms |
+
+At 512 cold rows, p95 was 544 ms serial and 461 ms with four workers
+(24 trials per case), while parallel reads made warm gathers slower. These
+are only this VM's gather timings, not full-shard, SSD, WAN or chat results.
+Don't turn on parallel reads by default based on this fixture. Back the
+server with the local, verified table and measure cache state and cold
+tails before drawing conclusions about TTFT. Serving one row via one
+upstream range request is a different architecture.
+
+```sh
+python3 flash177/bench_ple_cold_storage.py --work-dir /path/to/owned/disk-scratch
+```
+
 ## Test the prototype
 
 Check `cat /proc/swaps` before downloading: Linux swap, including zram, is rejected. Use shared-library [llama.cpp b13046](https://github.com/ggml-org/llama.cpp/releases/tag/b13046)
