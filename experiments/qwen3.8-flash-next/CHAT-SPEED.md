@@ -122,6 +122,31 @@ header SHA-256 and body length; the trusted server returns rows in request order
   75 ms for the remote operation; at 6 tok/s, about 33 ms. Report p95 as
   well as the average. Cold start and warm-process TTFT are separate.
 
+## Why a better expert cache alone is not enough on the observed IQ3_S run
+
+An [offline cache oracle](evidence/iq3-s-expert-cache-oracle.json) had
+perfect knowledge of every layer request in the recorded prompt and two
+generated positions. It optimizes which exact experts to retain across
+consecutive demands without prefetch. The full demand union and all
+retained inactive experts have to fit at each layer event.
+
+- **180 MB expert cache:** oracle mean 827 MB of new expert payload per
+  decode position, compared with 982 MB for LRU. On 1 Gbps the oracle
+  trace averages no more than 0.15 tok/s before other costs.
+- **1,474 MB expert cache:** nearly all the room left in 6 GB after fixed
+  weight bytes, with nothing practical reserved for the process. The
+  oracle averages 181 MB per position, 0.69 tok/s even on a link giving
+  its full nominal bandwidth. LRU uses 636 MB per position.
+- **Infinite demand-only cache:** 224 MB and 137 MB still appear for the
+  first time in these two positions, not during the prompt or earlier
+  decode. Both exceed the 25 MB/token budget at 5 tok/s and 1 Gbps.
+
+This is an exact optimization of a **short observed trace**, not a result
+for every prompt and not a proof against prefetch or another architecture.
+No model or network was rerun. The test excludes PLE, HTTP and compute;
+numbers are selected compressed bytes rather than responses on the wire.
+Reproduce with SciPy 1.17 using `python3 flash177/expert_cache_oracle.py`.
+
 ## Diagnose mmap page residency on the target host
 
 After the first full-model run, capture the Q2_0 host expert page cache
