@@ -209,7 +209,10 @@ def command(cfg, *, action="generate"):
 
 
 def main():
-    cli = argparse.ArgumentParser(description=__doc__)
+    if len(sys.argv) > 1 and sys.argv[1] in ("recipe", "recipes"):
+        from iw_recipes import run
+        return run(sys.argv[2:])
+    cli = argparse.ArgumentParser(description=__doc__, epilog="Use 'iw.py recipes' for named recipes.")
     cli.add_argument("action", nargs="?", choices=("tui", "run", "warm"), default="tui")
     for key, value in vars(Config()).items():
         cli.add_argument("--" + key.replace("_", "-"), default=value)

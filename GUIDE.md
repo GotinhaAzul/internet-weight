@@ -48,6 +48,46 @@ The launcher can try `.venv/bin/python` if the current interpreter lacks
 dependencies. GPU was not validated in the test VM; a requested but
 unavailable GPU backend does not silently fall back to CPU.
 
+### Run a local GGUF
+
+After the [Linux setup](#get-started-on-linux), start with the file you
+already have. Disk mode maps the GGUF from SSD; Linux can keep recently
+used pages in RAM. CPU is the default.
+
+```sh
+python3 iw.py run --path /models/model.gguf --source disk --prompt "Reply with one short sentence." --tokens 16
+```
+
+For a supported GPU build, add `--compute gpu --gpu-layers auto`.
+GPU placement is independent of where the weights are stored. Local mode
+does not fall back to web weights when the model does not fit. For a split
+checkpoint, keep all required shards together and point to the first one.
+
+### Try Disk + Web with Gemma
+
+This is the **Gemma 4 E4B BF16** backend, not the Q4 GGUF model and not
+Qwen. Follow the [BF16 dependency setup](EXPERIMENT.md), then run these
+from the repository root:
+
+```sh
+python3 iw.py warm --model gemma --source hybrid --path .weights-cache --cache-mib 4430
+python3 iw.py run --model gemma --source hybrid --path .weights-cache --ram-mib 512 --prompt "Reply with one short sentence." --tokens 16
+```
+
+The first command downloads and saves a partial cache (up to 4,430 MiB of
+weight data). The second uses a separate optional RAM cache, checks disk
+next, and fetches weight blocks that are missing or invalid from HTTP.
+That RAM limit applies to the weight cache only, not overall RAM use.
+Startup may still need metadata from the network, and normal inference
+does not automatically expand the persistent cache. For a fully offline
+run, use a complete local checkpoint instead.
+
+In the TUI: choose **Gemma 4 E4B BF16** and **Disk + Web**, set the same
+cache path, press **W** once to prepare it, then **R** to generate.
+The dashboard (**D**) shows the traffic and memory readings.
+See [what the fixture validated](#evidence-and-limits) before assuming
+the same throughput will hold for your hardware.
+
 ### Examples
 
 ```sh

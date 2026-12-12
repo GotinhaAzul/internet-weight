@@ -10,6 +10,22 @@ checkpoint into RAM or writing model weights to disk.
 > If you can store the model locally, prefer an SSD: it works offline and
 > avoids network latency, connection failures, and server rate limits.
 
+## Start here: local, hybrid, or web
+
+Run `python3 iw.py recipes` to list the [named launch recipes](RECIPES.md).
+
+| What you want | Use this |
+| --- | --- |
+| **Run a GGUF you already downloaded** | [Local GGUF](GUIDE.md#run-a-local-gguf). Keep the file on SSD and, if your backend supports it, offload layers to the GPU. No web weights. |
+| **Use disk and RAM first, fetch missing weight blocks** | [Gemma 4 E4B BF16: Disk + Web](GUIDE.md#try-disk--web-with-gemma). The weight lookup checks RAM, then a partial disk cache, then HTTP. Start on CPU; the reduced integration test is not a GPU benchmark. |
+| **Reproduce the 177B video** | [Qwen3.8 Flash-Next 177B experiment](experiments/qwen3.8-flash-next/README.md). This is the slow web-streaming proof of concept, not a chat preset. |
+
+**Not yet:** an automatic SSD/RAM/VRAM/web policy for arbitrary models. Qwen
+trials choose the data source explicitly. The separate [Qwen3.8 FN
+prototype](https://github.com/GotinhaAzul/internet-weight/pull/5) keeps the
+core local and fetches only PLE lookup data from a trusted remote host.
+It does not fall back to the web for missing experts.
+
 ## How it works
 
 1. Keep the shared weights and other always-needed blocks in RAM.
