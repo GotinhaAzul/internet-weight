@@ -49,6 +49,10 @@ this installer has no streaming mode. There is a separate experimental
 GGUF were tested on Linux CPU; the full 26B run and GPU placement were not
 validated here.
 
+For the experimental CPU-only 26B split with 75% on SSD and on-demand
+web misses, see [Gemma 26B Q4 hybrid](experiments/gemma26-hybrid/README.md#prefetch-75-stream-the-rest).
+It is separate from the full local installer.
+
 ## Disk + web
 
 For [Gemma BF16 dependencies](EXPERIMENT.md#run-on-linux), activate the
