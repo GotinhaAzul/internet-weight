@@ -106,6 +106,32 @@ header SHA-256 and body length; the trusted server returns rows in request order
   75 ms for the remote operation; at 6 tok/s, about 33 ms. Report p95 as
   well as the average. Cold start and warm-process TTFT are separate.
 
+## RTT headroom: measured transport, not inference
+
+Replayed batches of 16 and 64 authentic PLE rows over one reused localhost
+connection, injecting a fixed delay once per POST. Each group checked all 25 warm
+replies byte-for-byte, including reordered requests. The decode-sized batch
+left the following budget for everything else, using the measured transport p95:
+
+| Added delay | Observed decode POST p95 | Time left of 200 ms | Local throughput needed |
+|---:|---:|---:|---:|
+| 0 ms | 0.71 ms | 199.29 ms | 5.02 tok/s |
+| 20 ms | 21.12 ms | 178.88 ms | 5.59 tok/s |
+| 50 ms | 52.26 ms | 147.74 ms | 6.77 tok/s |
+| 80 ms | 81.54 ms | 118.46 ms | 8.44 tok/s |
+
+This calculation assumes a blocking miss on every position. It is design
+headroom, not measured effective throughput or a latency guarantee: the delay
+is synthetic, no WAN/TLS/remote disk was timed, and no model was generating.
+A short batched prefill RPC used 64 rows; this does not measure TTFT for a chat
+prompt, which can take multiple graph microbatches.
+
+```sh
+python3 flash177/bench_ple_rtt.py
+```
+
+[Raw transport measurements](evidence/ple-rtt-budget.json).
+
 ## Test the prototype
 
 Check `cat /proc/swaps` before downloading: Linux swap, including zram, is rejected. Use shared-library [llama.cpp b13046](https://github.com/ggml-org/llama.cpp/releases/tag/b13046)

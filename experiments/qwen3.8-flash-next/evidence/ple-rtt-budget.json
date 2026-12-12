@@ -1,0 +1,112 @@
+{
+  "revision": "ed59f92082b1e93c0e96d60a8b11aab089b52f09",
+  "fixture": "64 sparse authentic PLE rows; no complete checkpoint",
+  "source_sha256": "ee7326381a8afd1828ca96ebb8552ddadd87f80a0b2ea80d50b7a0f5561eee6c",
+  "methodology": "Warm loopback keep-alive, fixed additive sleep per POST, no WAN or model inference.",
+  "measurements": [
+    {
+      "stage": "decode_batch",
+      "added_delay_ms": 0,
+      "warm_requests": 25,
+      "request_bytes": 64,
+      "response_bytes": 1440,
+      "byte_exact": true,
+      "single_reused_connection": true,
+      "p50_ms": 0.58,
+      "p95_ms": 0.714,
+      "remaining_local_ms_at_5_tps_p95": 199.286,
+      "needed_local_tps_at_p95": 5.018
+    },
+    {
+      "stage": "short_prefill_batch",
+      "added_delay_ms": 0,
+      "warm_requests": 25,
+      "request_bytes": 256,
+      "response_bytes": 5760,
+      "byte_exact": true,
+      "single_reused_connection": true,
+      "p50_ms": 0.672,
+      "p95_ms": 0.824,
+      "remaining_local_ms_at_5_tps_p95": null,
+      "needed_local_tps_at_p95": null
+    },
+    {
+      "stage": "decode_batch",
+      "added_delay_ms": 20,
+      "warm_requests": 25,
+      "request_bytes": 64,
+      "response_bytes": 1440,
+      "byte_exact": true,
+      "single_reused_connection": true,
+      "p50_ms": 20.877,
+      "p95_ms": 21.12,
+      "remaining_local_ms_at_5_tps_p95": 178.88,
+      "needed_local_tps_at_p95": 5.59
+    },
+    {
+      "stage": "short_prefill_batch",
+      "added_delay_ms": 20,
+      "warm_requests": 25,
+      "request_bytes": 256,
+      "response_bytes": 5760,
+      "byte_exact": true,
+      "single_reused_connection": true,
+      "p50_ms": 20.985,
+      "p95_ms": 21.228,
+      "remaining_local_ms_at_5_tps_p95": null,
+      "needed_local_tps_at_p95": null
+    },
+    {
+      "stage": "decode_batch",
+      "added_delay_ms": 50,
+      "warm_requests": 25,
+      "request_bytes": 64,
+      "response_bytes": 1440,
+      "byte_exact": true,
+      "single_reused_connection": true,
+      "p50_ms": 51.237,
+      "p95_ms": 52.259,
+      "remaining_local_ms_at_5_tps_p95": 147.741,
+      "needed_local_tps_at_p95": 6.769
+    },
+    {
+      "stage": "short_prefill_batch",
+      "added_delay_ms": 50,
+      "warm_requests": 25,
+      "request_bytes": 256,
+      "response_bytes": 5760,
+      "byte_exact": true,
+      "single_reused_connection": true,
+      "p50_ms": 51.282,
+      "p95_ms": 51.557,
+      "remaining_local_ms_at_5_tps_p95": null,
+      "needed_local_tps_at_p95": null
+    },
+    {
+      "stage": "decode_batch",
+      "added_delay_ms": 80,
+      "warm_requests": 25,
+      "request_bytes": 64,
+      "response_bytes": 1440,
+      "byte_exact": true,
+      "single_reused_connection": true,
+      "p50_ms": 81.31,
+      "p95_ms": 81.539,
+      "remaining_local_ms_at_5_tps_p95": 118.461,
+      "needed_local_tps_at_p95": 8.442
+    },
+    {
+      "stage": "short_prefill_batch",
+      "added_delay_ms": 80,
+      "warm_requests": 25,
+      "request_bytes": 256,
+      "response_bytes": 5760,
+      "byte_exact": true,
+      "single_reused_connection": true,
+      "p50_ms": 81.378,
+      "p95_ms": 81.771,
+      "remaining_local_ms_at_5_tps_p95": null,
+      "needed_local_tps_at_p95": null
+    }
+  ]
+}
