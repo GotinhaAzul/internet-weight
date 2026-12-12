@@ -20,6 +20,7 @@ RECIPES = {
     "gemma-e4b-bf16-web": "Fetch BF16 weights on demand; CPU by default.",
     "gemma-e4b-bf16-hybrid": "Prepare a partial disk cache once; check RAM/disk before HTTP.",
     "gemma-26b-q4": "Install pinned Gemma 26B Q4_0 and generate locally.",
+    "gemma-26b-q4-hybrid": "Experimental CPU pager: local cache plus exact HTTP expert misses.",
     "gemma-26b-web-server": "Experimental BF16 CPU server; web misses are slow.",
     "qwen4-35b-web": "Qwen4 IQ2_S CPU replay; web-streamed experts, slow.",
     "qwen38-177b-web": "Qwen3.8 FN IQ3_S CPU replay; slow proof of concept.",
@@ -107,10 +108,13 @@ def recipe(a):
 
 
 def run(args):
+    if args and args[0] == "gemma-26b-q4-hybrid":
+        entry = ROOT / "experiments" / "gemma26-hybrid" / "run.py"
+        return subprocess.call([sys.executable, str(entry), *args[1:]], cwd=ROOT)
     if args and args[0] == "gemma-26b-q4":
         from install_gemma26 import run as install
         return install(args[1:])
-    p=argparse.ArgumentParser(prog="iw.py recipe",description="Run one existing Internet Weight recipe. Only gemma-26b-q4 installs its runtime automatically.")
+    p=argparse.ArgumentParser(prog="iw.py recipe",description="Run one existing Internet Weight recipe. The explicit Gemma 26B Q4 installers can set up their runtime.")
     p.add_argument("name",nargs="?",choices=RECIPES)
     p.add_argument("--path",help="Local model or hybrid cache path")
     p.add_argument("--backend",help="Path to the compatible llama-completion or llama-server")

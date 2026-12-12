@@ -44,8 +44,8 @@ This only stages up to 7 GiB in a resumable partial file. It **does not**
 generate on partial weights. Rerun without `--stage-gib` (same `--dir`) to
 finish. During generation, this path reads the complete local GGUF via
 the OS page cache and can offload to VRAM. It has **no HTTP weight misses**:
-true bounded SSD + RAM + VRAM + web paging is not wired up for Gemma 26B
-Q4. The pinned download/header and the installation flow with a small real
+this installer has no streaming mode. There is a separate experimental
+[CPU hybrid pager](experiments/gemma26-hybrid/README.md), without VRAM support. The pinned download/header and the installation flow with a small real
 GGUF were tested on Linux CPU; the full 26B run and GPU placement were not
 validated here.
 
@@ -80,6 +80,7 @@ running. `--ram-mib` limits only the RAM weight cache, not total process RAM.
 | `qwen4-35b-web --backend FILE` | [Pinned Qwen4 build and headers](experiments/qwen4-web/README.md); use `--include DIR` if elsewhere | Original IQ2_S recorded run, not chat-speed |
 | `qwen38-177b-web --backend FILE` | [Pinned b13046 CPU backend](experiments/qwen3.8-flash-next/README.md) | Original IQ3_S recorded run, not chat-speed |
 | `gemma-26b-q4` | Linux x86-64, Python 3.12+, disk space; NVIDIA driver only for CUDA | Installer verified with a smaller model; no HTTP during generation |
+| `gemma-26b-q4-hybrid` | Linux x86-64, Python 3.12+, C compiler and bounded cache | [Experimental CPU-only native pager](experiments/gemma26-hybrid/README.md); no chat-speed claim |
 | `gemma-26b-web-server` | [MoE dependencies](GEMMA4-MOE.md) and network | [Historic real runs](GEMMA4-SERVER.md); slow experimental backend, not OpenAI compatible |
 
 The two Qwen expert demos are separate proof-of-concept recipes. They compile
