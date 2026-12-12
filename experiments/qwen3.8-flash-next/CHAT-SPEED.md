@@ -122,6 +122,36 @@ header SHA-256 and body length; the trusted server returns rows in request order
   75 ms for the remote operation; at 6 tok/s, about 33 ms. Report p95 as
   well as the average. Cold start and warm-process TTFT are separate.
 
+## CPU expert kernel timing, not model speed
+
+A pinned b13046 CPU microbenchmark used native `MUL_MAT_ID` for Q2_0
+gate/up/down with 512 experts, 10 selected, width 2,560 and hidden width
+640. It ran 36 sequential expert graphs per sample using four rotating
+physical tensor banks (2.83 GB of generated weights), with changing
+deterministic routes. Results were finite, repeatable for the same IDs,
+and changed when routing changed. Same expert data gave the same output
+in different slots.
+
+| CPU threads | Median per 36 calls | p95 per 36 calls |
+|---:|---:|---:|
+| 1 | 61.48 ms | 62.33 ms |
+| 2 | 43.01 ms | 45.06 ms |
+| 4 | 21.16 ms | 22.27 ms |
+| 8 | 12.76 ms | 15.93 ms |
+
+Measurements are 24 samples per setting on one Zen 4 cloud VM, not a
+desktop benchmark. The four banks are reused, which changes cache locality
+relative to 36 distinct MoE layers. No routing, other model layers, GPU
+synchronization, PLE requests, decoding, or TTFT are timed.
+[Raw measurements](evidence/q2-cpu-expert-kernel.json).
+
+```sh
+L=/absolute/path/to/llama-b13046
+mkdir -p .tmp
+cc -O2 -Iheaders flash177/bench_q2_cpu_experts.c -L"$L" -lggml -lggml-base -o .tmp/bench-q2
+LD_LIBRARY_PATH="$L" .tmp/bench-q2 "$L"
+```
+
 ## RTT headroom: measured transport, not inference
 
 Replayed batches of 16 and 64 authentic PLE rows over one reused localhost
