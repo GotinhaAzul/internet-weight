@@ -28,6 +28,41 @@ META_SHA256="43b57340d78fe693369d0f502b5d1462d5035f6db0c6dac67a00d5cbaadbb88a"
 def emit(event, **fields):
     print(json.dumps(dict(event=event, **fields)),file=sys.stderr,flush=True)
 
+def local_weight_plan(layout, fixed):
+    """Select whole expert pairs evenly across layers under a 75% byte cap."""
+    budget = layout.size * 3 // 4 - fixed
+    remaining = budget
+    keys = []
+    layers = sorted(layer for layer, kind in layout.experts if kind == 'gate_up')
+    for i in range(layout.expert_count):
+        for layer in layers:
+            expert = (i + layer * 17) % layout.expert_count
+            spans = [layout.experts[layer, k].expert_span(expert) for k in ('gate_up', 'down')]
+            pair = sum(n for _, n in spans)
+            if pair <= remaining:
+                remaining -= pair
+                keys.extend(key for off, n in spans for key in split(off, n))
+    return tuple(sorted(keys)), budget - remaining
+
+
+class SplitStore:
+    def __init__(self, local, remote, resident):
+        self.local, self.remote = local, remote
+        self.resident = frozenset(resident)
+
+    def read(self, off, n):
+        return (self.local if (off, n) in self.resident else self.remote).read(off, n)
+
+
+def prime_weights(store, keys, pool):
+    for i in range(0, len(keys), 8):
+        futures = [pool.submit(store.read, *key) for key in keys[i:i+8]]
+        for f in futures:
+            f.result()
+        if i % 128 == 0 or i + 8 >= len(keys):
+            emit('preload', completed_ranges=min(i+8, len(keys)), total_ranges=len(keys))
+
+
 def find_backend(args):
     if not args.backend:
         return runtime((CPU,),args.dir)
@@ -111,6 +146,8 @@ def main(argv=None):
     p.add_argument('--backend',type=Path,help='Existing CPU llama-completion b13046; otherwise install it')
     p.add_argument('--mode',choices=('sync','overlap'),default='overlap')
     p.add_argument('--cache-gib',type=float,default=7.0,help='Persistent cache maximum (working sparse file is separate)')
+    p.add_argument('--local-75',action='store_true',help='Prefetch about 75%% of checkpoint bytes; the rest are never persisted')
+    p.add_argument('--preload-only',action='store_true',help='Fill the 75%% cache without running inference')
     p.add_argument('--ram-mib',type=int,default=64,help='RAM cache maximum, not a process RAM limit')
     p.add_argument('--threads',type=int,default=6)
     p.add_argument('--batch',type=int,choices=(1,2,4,8),default=1,help='More prompt tokens per batch can increase expert traffic')
@@ -126,6 +163,8 @@ def main(argv=None):
             1<=args.threads<=64 and 128<=args.context<=2048 and
             1<=args.tokens<=128 and 1<=args.timeout<=900 and 0<len(args.prompt)<=8000):
         p.error('invalid resource limit or prompt')
+    if args.preload_only and not args.local_75:
+        p.error('--preload-only requires --local-75')
     origin=Origin(MODEL)
     if args.metadata:
         with args.metadata.open('rb') as f:
@@ -147,28 +186,34 @@ def main(argv=None):
     live=args.batch*8*expert_slot
     # At most two border pages remain per retired expert range.
     slop=30*2*128*2*PAGE
-    cap=int(args.cache_gib*GIB)
+    selected, expert_bytes = local_weight_plan(layout, fixed) if args.local_75 else ((), 0)
+    cap=fixed+expert_bytes if args.local_75 else int(args.cache_gib*GIB)
     required=fixed+live+slop+cap+128*MIB
     staging=args.ram_staging
+    disk_required=cap+128*MIB if staging else required
     emit('plan', staging='RAM memfd' if staging else 'local sparse file',weights_bytes=MODEL.size,fixed_bytes=fixed,active_layer_max_bytes=live,
-         sparse_padding_max_bytes=slop,cache_cap_bytes=cap,free_disk_recommended_bytes=required,batch=args.batch,
-         ram_cache_bytes=args.ram_mib*MIB,device='cpu')
+         sparse_padding_max_bytes=slop,cache_cap_bytes=cap,free_disk_recommended_bytes=disk_required,batch=args.batch,
+         ram_cache_bytes=args.ram_mib*MIB,device='cpu',
+         preloaded_unique_bytes=(fixed+expert_bytes if args.local_75 else None),
+         web_only_bytes=(MODEL.size-fixed-expert_bytes if args.local_75 else None))
     if args.plan:
         return 0
     args.dir=args.dir.expanduser().resolve()
     args.dir.mkdir(exist_ok=True,parents=True)
     with (args.dir/'.hybrid.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        disk_required=cap+128*MIB if staging else required
         if staging:
             available=next(int(line.split()[1])*1024 for line in Path('/proc/meminfo').read_text().splitlines()
                            if line.startswith('MemAvailable:'))
             if available<fixed+live+slop+args.ram_mib*MIB+1024*MIB:
                 raise OSError('not enough free RAM for RAM staging plus a 1 GiB runtime reserve')
-        if shutil.disk_usage(args.dir).free<disk_required:
-            raise OSError(f'not enough free staging/cache space; need {disk_required/GIB:.2f} GiB free (conservative)')
-        base=(args.dir/'ranges') if cap else None
-        with RangeStore(origin,base,disk_budget=cap,ram_budget=args.ram_mib*MIB,max_chunk=16*MIB) as store, tempfile.TemporaryDirectory(prefix='.iw-hybrid-',dir=args.dir) as tmp:
+        base=(args.dir/('ranges-75' if args.local_75 else 'ranges')) if cap else None
+        with RangeStore(origin,base,disk_budget=cap,ram_budget=(args.ram_mib*MIB//2 if args.local_75 else args.ram_mib*MIB),max_chunk=16*MIB) as store, RangeStore(origin,ram_budget=args.ram_mib*MIB//2,max_chunk=16*MIB) as remote, tempfile.TemporaryDirectory(prefix='.iw-hybrid-',dir=args.dir) as tmp:
+            # An interrupted run can reuse existing cache entries. Corrupt
+            # entries are freed before replacement, so their space is reusable.
+            still_needed=max(0,disk_required-store.stats['disk_bytes']) if args.local_75 else disk_required
+            if shutil.disk_usage(args.dir).free<still_needed:
+                raise OSError(f'not enough free staging/cache space; need {still_needed/GIB:.2f} GiB free (conservative)')
             path=Path(tmp)
             def staging_file():
                 if staging:
@@ -195,8 +240,19 @@ def main(argv=None):
                 if hashlib.sha256(os.pread(fd,layout.data_offset,0)).hexdigest()!=META_SHA256:
                     raise ValueError('staged GGUF metadata does not match the official pinned header')
                 emit('fixed_ready',seconds=round(time.monotonic()-start,3),actual_disk_bytes=os.fstat(fd).st_blocks*512)
-                launch(args,path,fd,layout,store,fixed,args.context)
-                emit('io',origin_requests=origin.requests,origin_body_bytes=origin.bytes,cache=dict(store.stats))
+                pager_store = store
+                if args.local_75:
+                    with ThreadPoolExecutor(max_workers=4) as pool:
+                        prime_weights(store, selected, pool)
+                    emit('local_ready', unique_bytes=fixed+expert_bytes, web_only_bytes=MODEL.size-fixed-expert_bytes,
+                         persistent_bytes=store.stats['disk_bytes'])
+                    if args.preload_only:
+                        return 0
+                    pager_store = SplitStore(store, remote, selected)
+                before=origin.bytes
+                launch(args,path,fd,layout,pager_store,fixed,args.context)
+                emit('io',origin_requests=origin.requests,origin_body_bytes=origin.bytes,cache=dict(store.stats),
+                     generation_origin_bytes=origin.bytes-before, web_only_cache=dict(remote.stats) if args.local_75 else None)
     return 0
 
 if __name__=='__main__':
