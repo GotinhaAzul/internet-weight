@@ -1,0 +1,73 @@
+{
+  "scope": "Exact planner arithmetic from pinned Q2_0 headers and native b13046 tokenizer before inference. Synthetic English prompts. No serving, KV history, row demand match to live Qwen graph, or TTFT.",
+  "eos_token_id": 248044,
+  "per_position_rows": 16,
+  "eos_and_missing_history_checks": true,
+  "samples": [
+    {
+      "token_count": 15,
+      "unique_ple_rows": 240,
+      "response_bytes_if_deduped": 21600,
+      "sample_assuming_max_rows_per_post": 1,
+      "row_order_sha256": "e5a6f7caaa4f4571e40a1701d416a75f349fd5bb2610020e477da9d89ec0c7ef",
+      "chunks_exact_for_sizes": [
+        1,
+        7,
+        32,
+        128
+      ]
+    },
+    {
+      "token_count": 19,
+      "unique_ple_rows": 304,
+      "response_bytes_if_deduped": 27360,
+      "sample_assuming_max_rows_per_post": 1,
+      "row_order_sha256": "c863323d13180d20f18895cfce83fbb5363d6e013bd57ea9eb8fe3c41b16a8a1",
+      "chunks_exact_for_sizes": [
+        1,
+        7,
+        32,
+        128
+      ]
+    },
+    {
+      "token_count": 16,
+      "unique_ple_rows": 256,
+      "response_bytes_if_deduped": 23040,
+      "sample_assuming_max_rows_per_post": 1,
+      "row_order_sha256": "22f774e9e109dc40603bc5fb81ae561a56cf81753d6fa526131e9f367a48c487",
+      "chunks_exact_for_sizes": [
+        1,
+        7,
+        32,
+        128
+      ]
+    },
+    {
+      "token_count": 456,
+      "unique_ple_rows": 440,
+      "response_bytes_if_deduped": 39600,
+      "sample_assuming_max_rows_per_post": 1,
+      "row_order_sha256": "c1127aaefcf1abd5d54bd2019ffde8e347a147c0419c4d21c6b4ab0c4b9cd92a",
+      "chunks_exact_for_sizes": [
+        1,
+        7,
+        32,
+        128
+      ]
+    },
+    {
+      "token_count": 312,
+      "unique_ple_rows": 4952,
+      "response_bytes_if_deduped": 445680,
+      "sample_assuming_max_rows_per_post": 2,
+      "row_order_sha256": "96182f769d09cc9a406b6f2e1c5e75d0cc58325079cae4f12f34349eda31fc6a",
+      "chunks_exact_for_sizes": [
+        1,
+        7,
+        32,
+        128
+      ]
+    }
+  ]
+}

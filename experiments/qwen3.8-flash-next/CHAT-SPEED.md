@@ -257,6 +257,26 @@ be measured. See [replay data](evidence/ple-prefill-batches.json).
 python3 flash177/bench_ple_prefill_batches.py
 ```
 
+## Candidate: plan known prompt rows before invoking the graph
+
+A [planner](flash177/ple_prompt_plan.py) reads the actual Q2_0
+PLE metadata and uses the pinned native tokenizer in vocabulary-only
+mode. It computes the 2-/3-gram row identities for one fresh text
+sequence, with explicit predecessor and EOS handling. On five
+[sample prompts](evidence/ple-planner-prompts.txt), splitting at 1, 7,
+32 or 128 positions produced identical ordered IDs. The three shorter
+prompts had 240–304 distinct rows; a repetitive 456-token prompt had
+440 rows (one theoretical POST rather than up to 15 graph batches).
+A more varied 312-token prompt required 4,952 rows (two theoretical
+POSTs, 445,680 response bytes). Dedup savings depend on the prompt.
+
+The [results](evidence/ple-prompt-plans.json) are tokenizer/header
+measurements. The planner does not warm the cache or alter generation
+yet; IDs have not been cross-checked against a live Qwen graph. For a
+future integration, use matching tokenization and KV history and keep
+the actual graph's request as the source of truth. If the prediction
+misses or disagrees, fetch the exact demanded row before gathering.
+
 ## The table server also needs warm storage
 
 The PLE reply can be small while the table reader still touches many
