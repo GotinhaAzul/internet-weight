@@ -449,3 +449,12 @@ The replay verifies exact fallback gathers with synthetic row values; it does
 not measure model continuations, live HTTP, or a trained draft model. Keep
 speculation out of the production path until a candidate can demonstrate useful
 coverage and end-to-end overlap on real decode.
+
+For the first hardware run, optionally add `--sample-resources` to the paired
+gate. It samples Linux PSS, RSS, disk I/O counters and major faults for the
+private subprocess group, including the row client and engine, separately for
+startup/warm-up and measured prompts. It does not measure CUDA memory, unmapped
+OS cache, or an absolute peak. Missing phases/counters mean insufficient samples,
+not zero usage. Use a clean run without sampling to qualify the latency target.
+[Local CPU instrumentation smoke](evidence/paired-resource-smoke.json) used a
+small LFM model; it is not evidence of Qwen memory or performance.

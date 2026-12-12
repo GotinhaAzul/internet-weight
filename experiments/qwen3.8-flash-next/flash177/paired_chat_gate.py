@@ -1,5 +1,6 @@
 """Run matched, sequential local/remote Qwen parity and chat-speed trials."""
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import time
 import httpx
 
 from chat_probe import PROMPTS, probe
+from process_receipt import ProcessReceipt
 from ple_rows import open_verified, pinned_table
 from run_ple_only import CORES, MODEL, check_core, server_command
 
@@ -51,32 +53,39 @@ def execute(cmd, env, port, prompts, a, logfile):
     with logfile.open('wb') as log, httpx.Client(timeout=a.timeout,trust_env=False,follow_redirects=False) as c:
         t0=time.monotonic()
         proc=subprocess.Popen(cmd,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+        sampling=ProcessReceipt(proc.pid) if a.sample_resources else nullcontext()
         try:
-            while True:
-                if proc.poll() is not None:
-                    raise RuntimeError(f'llama-server exited before /health ready (code {proc.returncode}); check {logfile.name}')
-                try:
-                    status=c.get(base+'/health',timeout=1)
-                    if status.status_code==200 and status.json().get('status')=='ok':
-                        break
-                except (httpx.RequestError,ValueError):
-                    pass
-                if time.monotonic()-t0>a.startup_timeout:
-                    raise TimeoutError('Server did not become ready before the startup deadline.')
-                time.sleep(.15)
-            ready=time.monotonic()-t0
-            warm=probe(c,base,WARM,a.timeout,n_predict=8)
-            if not warm['complete_stream'] or warm['token_ids_observed']<1:
-                raise RuntimeError('Warm-up did not finish cleanly with tokens.')
-            trial_log_offset=logfile.stat().st_size
-            records=[]
-            for prompt in prompts:
-                if proc.poll() is not None:
-                    raise RuntimeError(f'llama-server exited during trials; check {logfile.name}')
-                records.append(probe(c,base,prompt,a.timeout))
+            with sampling as sampler:
+                while True:
+                    if proc.poll() is not None:
+                        raise RuntimeError(f'llama-server exited before /health ready (code {proc.returncode}); check {logfile.name}')
+                    try:
+                        status=c.get(base+'/health',timeout=1)
+                        if status.status_code==200 and status.json().get('status')=='ok':
+                            break
+                    except (httpx.RequestError,ValueError):
+                        pass
+                    if time.monotonic()-t0>a.startup_timeout:
+                        raise TimeoutError('Server did not become ready before the startup deadline.')
+                    time.sleep(.15)
+                ready=time.monotonic()-t0
+                warm=probe(c,base,WARM,a.timeout,n_predict=8)
+                if not warm['complete_stream'] or warm['token_ids_observed']<1:
+                    raise RuntimeError('Warm-up did not finish cleanly with tokens.')
+                if sampler is not None:
+                    sampler.phase='measured_prompts'
+                trial_log_offset=logfile.stat().st_size
+                records=[]
+                for prompt in prompts:
+                    if proc.poll() is not None:
+                        raise RuntimeError(f'llama-server exited during trials; check {logfile.name}')
+                    records.append(probe(c,base,prompt,a.timeout))
         finally:
             stop(proc)
-    return {'load_to_healthy_s':ready,'warmup_ids':warm['token_ids_observed'],'trials':records},trial_log_offset
+    record={'load_to_healthy_s':ready,'warmup_ids':warm['token_ids_observed'],'trials':records}
+    if a.sample_resources:
+        record['linux_resource_receipt']=sampling.report()
+    return record,trial_log_offset
 
 
 def supplied_rows(logfile, offset):
@@ -132,6 +141,8 @@ def main():
     p.add_argument('--cpu-moe-layers',type=int,default=0)
     p.add_argument('--threads',type=int,default=4)
     p.add_argument('--prefill-ubatch',type=int,choices=(32,64,128,256),default=32)
+    p.add_argument('--sample-resources',action='store_true',
+                   help='Diagnostic Linux process-group PSS/RSS and IO sampling; recheck speed without it')
     p.add_argument('--timeout',type=int,default=90)
     p.add_argument('--startup-timeout',type=int,default=180)
     a=p.parse_args()
@@ -192,12 +203,15 @@ def main():
         if not smoke:
             receipt=supplied_rows(work/'pair-candidate.log',offset)
     result=verdict(local['trials'],candidate['trials'],receipt,smoke=smoke)
+    result['passed_timing_and_parity_with_sampling']=a.sample_resources and result['meets_full_qwen_target']
+    if a.sample_resources:
+        result['meets_full_qwen_target']=False
     print(json.dumps({'scope':'local smoke, not Qwen' if smoke else 'matched same-shard Qwen3.8 FN',
          'build':13046,'quant':a.quant,'pinned_core_sha256':CORES[a.quant][1] if not smoke else None,
-         'weight_verification_s':check_s,'load_is_not_cold_os_cache':True,
+         'weight_verification_s':check_s,'load_is_not_cold_os_cache':True,'resource_instrumented':a.sample_resources,
          'settings':{k:getattr(a,k) for k in ('context','cpu_moe_layers','gpu_layers','threads','prefill_ubatch')},
          'local':local,'candidate':candidate,'row_receipt':receipt,**result},indent=2))
-    return int(not result['same_greedy_output' if smoke else 'meets_full_qwen_target'])
+    return int(not result['same_greedy_output' if smoke else 'passed_timing_and_parity_with_sampling' if a.sample_resources else 'meets_full_qwen_target'])
 
 
 if __name__=='__main__':
