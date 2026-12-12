@@ -267,27 +267,44 @@ The GPU configuration below is a proposed starting point, not a claim it fits.
    python3 flash177/test_ple_native_parity.py --backend-dir /path/to/llama-b13046 --work-dir .tmp
    ```
 
-3. Run the strict chat-speed gate on three distinct prompts, first with
-   direct local mmap of **both** shards, then with the new prototype.
-   Verify the same quant and greedy output hashes on the same prompts as a quality
-   check. The probe measures raw llama-server completion, not a chat UI
-   or a specific chat template; include the actual template when moving
-   from the controlled test to product measurements.
+3. Run the paired gate on a machine with both pinned shards available
+   for the local reference. It verifies their full SHA-256 before launching
+   two **sequential** servers on different loopback ports. Both use the
+   same backend, context, placement, greedy sampler and a separate warm-up
+   prompt. The second uses only the first shard locally; the verified PLE
+   host supplies lookup rows. The log must prove actual remote row traffic.
+   The launcher measures process load-to-healthy separately after checksum
+   verification (not cold OS cache), and keeps both backend logs.
 
    ```sh
-   python3 flash177/chat_probe.py --base http://127.0.0.1:8080
+   python3 flash177/paired_chat_gate.py --backend /path/to/llama-server \
+     --hook ./flashpager.so --core /path/to/Q2_0-00001-of-00002.gguf \
+     --ple-local /path/to/Q2_0-00002-of-00002.gguf --quant Q2_0 \
+     --ple-row-url http://127.0.0.1:8766 --work-dir .tmp \
+     --gpu-layers all --cpu-moe-layers 36 > .tmp/paired-report.json
    ```
 
-   It disables prefix reuse and reports client time to the first visible
-   text and the first 32 streamed token IDs after that text. It does not
-   assume one SSE event equals one token or count aggregate final IDs.
-   Each run must have complete output, TTFT ≤2 s and ≥5 tok/s over those
-   32 following tokens. Runs that produce too little text do not pass.
+   The raw completion gate uses at least three new distinct prompts.
+   No prompt-cache hits or truncated output are allowed. Greedy token-ID
+   and text hashes must match and both runs must return at least 32
+   streamed IDs **after** first visible text. Every remote trial must
+   achieve ≤2 s visible first text and ≥5 tok/s over those 32 tokens.
+   It does not count SSE events or aggregate final token IDs as new tokens.
+   Use `--prompts` for an application-specific prompt suite; this is not
+   a browser/UI benchmark. A different quant is not a parity control.
+
+   The [local smoke report](evidence/paired-local-smoke.json) ran two
+   independent LFM3 1.7B processes to validate the harness, not Qwen or
+   remote PLE. Both generated 40 tokens for each prompt and matched exact
+   hashes; `--smoke-model` can never report full-Qwen success. A separate
+   negative check rejects altered token or text hashes, short/cached or
+   truncated streams, missing remote payload, and missed speed targets.
 
 Transport, native preload fixture and benchmark gate checks:
 
 ```sh
 python3 flash177/test_ple_flow.py
+python3 flash177/test_paired_gate.py
 python3 flash177/bench_ple_row_transport.py  # real sampled CDN rows, not the whole checkpoint
 ```
 

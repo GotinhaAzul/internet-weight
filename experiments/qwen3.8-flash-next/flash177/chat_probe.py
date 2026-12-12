@@ -13,8 +13,8 @@ PROMPTS = [
 ]
 
 
-def probe(client, base, prompt, timeout):
-    data = {'prompt':prompt,'n_predict':40,'temperature':0,'stream':True,
+def probe(client, base, prompt, timeout, *, n_predict=40):
+    data = {'prompt':prompt,'n_predict':n_predict,'temperature':0,'stream':True,
             'return_tokens':True,'cache_prompt':False}
     t0 = time.monotonic()
     text_started = None
@@ -74,7 +74,7 @@ def probe(client, base, prompt, timeout):
             'stream_token_sha256':token_digest.hexdigest(),'stream_text_sha256':text_digest.hexdigest(),
             'token_ids_observed':accumulated,'token_ids_at_first_text':started_count,
             'later_ids':early_after_text,'decode_32_s':ts,'decode_tps':speed,
-            'complete_stream':bool(stop),'server_timings':timings,'prompt_cache_tokens':cached,
+            'complete_stream':bool(stop),'truncated':bool(stop and stop.get('truncated')),'server_timings':timings,'prompt_cache_tokens':cached,
             'met_chat_target': bool(stop and cached==0 and not stop.get('truncated') and first is not None and first<=2 and speed is not None and speed>=5)}
     return output
 

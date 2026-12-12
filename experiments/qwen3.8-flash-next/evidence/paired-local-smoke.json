@@ -1,0 +1,218 @@
+{
+  "scope": "local smoke, not Qwen",
+  "build": 13046,
+  "quant": null,
+  "pinned_core_sha256": null,
+  "weight_verification_s": 0,
+  "load_is_not_cold_os_cache": true,
+  "settings": {
+    "context": 2048,
+    "cpu_moe_layers": 0,
+    "gpu_layers": "0",
+    "threads": 4
+  },
+  "local": {
+    "load_to_healthy_s": 0.609249926998018,
+    "warmup_ids": 8,
+    "trials": [
+      {
+        "prompt_sha256": "2df6b7011582bbafabc189ae07c134d90f56495da121b7a3d2f7616d1ea74335",
+        "ttft_s": 0.3077897360017232,
+        "first_token_id_s": 0.2818333569994138,
+        "stream_token_sha256": "5dbeaefe4457d4b0ac77529417227dc54ff1792ef2c0c2a5cfcc70d87e86057a",
+        "stream_text_sha256": "ba14804c4866e3fa9967e4d47ead45c934642162185c83f55418cd9f745016f1",
+        "token_ids_observed": 40,
+        "token_ids_at_first_text": 2,
+        "later_ids": 38,
+        "decode_32_s": 0.976884075000271,
+        "decode_tps": 32.75721328550793,
+        "complete_stream": true,
+        "truncated": false,
+        "server_timings": {
+          "cache_n": 0,
+          "prompt_n": 29,
+          "prompt_ms": 280.491,
+          "prompt_per_token_ms": 9.67210344827586,
+          "prompt_per_second": 103.39012659942745,
+          "predicted_n": 40,
+          "predicted_ms": 1157.816,
+          "predicted_per_token_ms": 29.687589743589744,
+          "predicted_per_second": 33.684108701209865
+        },
+        "prompt_cache_tokens": 0,
+        "met_chat_target": true
+      },
+      {
+        "prompt_sha256": "5cd0c73130e248877f7df07e566fa511655412e22955e5ed7de20eb5e778f1f2",
+        "ttft_s": 0.24961685800008127,
+        "first_token_id_s": 0.24961685800008127,
+        "stream_token_sha256": "386988c243ef7df20684180a3faa81086b86ac20c0aade375ffd200de6458479",
+        "stream_text_sha256": "118dc9c23d1ccd09258782141d48c3801fc1942c51edd8123b66ae1845b9c0dd",
+        "token_ids_observed": 40,
+        "token_ids_at_first_text": 1,
+        "later_ids": 39,
+        "decode_32_s": 0.8711985539994203,
+        "decode_tps": 36.73100678725564,
+        "complete_stream": true,
+        "truncated": false,
+        "server_timings": {
+          "cache_n": 0,
+          "prompt_n": 21,
+          "prompt_ms": 248.171,
+          "prompt_per_token_ms": 11.817666666666666,
+          "prompt_per_second": 84.61907313908556,
+          "predicted_n": 40,
+          "predicted_ms": 1067.195,
+          "predicted_per_token_ms": 27.363974358974357,
+          "predicted_per_second": 36.54439910231963
+        },
+        "prompt_cache_tokens": 0,
+        "met_chat_target": true
+      },
+      {
+        "prompt_sha256": "ef675ee07e92802b59799687fab1ec0d824c831481ca722735e183b71bb8f5cb",
+        "ttft_s": 0.22882297899923287,
+        "first_token_id_s": 0.22882297899923287,
+        "stream_token_sha256": "118fbe5af680f32c3528eaf8719950bda4a9fca2e8a2a0de54fbad37866a2382",
+        "stream_text_sha256": "296c92cd1f2a2e6cff42c6b234904bb86e0d9a2b47bb829a72c8d3d7f31e3da8",
+        "token_ids_observed": 40,
+        "token_ids_at_first_text": 1,
+        "later_ids": 39,
+        "decode_32_s": 0.818668248000904,
+        "decode_tps": 39.08787238071149,
+        "complete_stream": true,
+        "truncated": false,
+        "server_timings": {
+          "cache_n": 0,
+          "prompt_n": 19,
+          "prompt_ms": 227.193,
+          "prompt_per_token_ms": 11.957526315789474,
+          "prompt_per_second": 83.62933717147976,
+          "predicted_n": 40,
+          "predicted_ms": 988.761,
+          "predicted_per_token_ms": 25.35284615384615,
+          "predicted_per_second": 39.44330328562717
+        },
+        "prompt_cache_tokens": 0,
+        "met_chat_target": true
+      }
+    ]
+  },
+  "candidate": {
+    "load_to_healthy_s": 0.4585040839992871,
+    "warmup_ids": 8,
+    "trials": [
+      {
+        "prompt_sha256": "2df6b7011582bbafabc189ae07c134d90f56495da121b7a3d2f7616d1ea74335",
+        "ttft_s": 0.3019413399997575,
+        "first_token_id_s": 0.2774007789994357,
+        "stream_token_sha256": "5dbeaefe4457d4b0ac77529417227dc54ff1792ef2c0c2a5cfcc70d87e86057a",
+        "stream_text_sha256": "ba14804c4866e3fa9967e4d47ead45c934642162185c83f55418cd9f745016f1",
+        "token_ids_observed": 40,
+        "token_ids_at_first_text": 2,
+        "later_ids": 38,
+        "decode_32_s": 0.7959665990019857,
+        "decode_tps": 40.20269197240545,
+        "complete_stream": true,
+        "truncated": false,
+        "server_timings": {
+          "cache_n": 0,
+          "prompt_n": 29,
+          "prompt_ms": 274.661,
+          "prompt_per_token_ms": 9.471068965517242,
+          "prompt_per_second": 105.5847025970196,
+          "predicted_n": 40,
+          "predicted_ms": 964.785,
+          "predicted_per_token_ms": 24.73807692307692,
+          "predicted_per_second": 40.42351404717113
+        },
+        "prompt_cache_tokens": 0,
+        "met_chat_target": true
+      },
+      {
+        "prompt_sha256": "5cd0c73130e248877f7df07e566fa511655412e22955e5ed7de20eb5e778f1f2",
+        "ttft_s": 0.21041372599938768,
+        "first_token_id_s": 0.21041372599938768,
+        "stream_token_sha256": "386988c243ef7df20684180a3faa81086b86ac20c0aade375ffd200de6458479",
+        "stream_text_sha256": "118dc9c23d1ccd09258782141d48c3801fc1942c51edd8123b66ae1845b9c0dd",
+        "token_ids_observed": 40,
+        "token_ids_at_first_text": 1,
+        "later_ids": 39,
+        "decode_32_s": 0.7989975319978839,
+        "decode_tps": 40.050186287790375,
+        "complete_stream": true,
+        "truncated": false,
+        "server_timings": {
+          "cache_n": 0,
+          "prompt_n": 21,
+          "prompt_ms": 209.048,
+          "prompt_per_token_ms": 9.954666666666666,
+          "prompt_per_second": 100.4553978033753,
+          "predicted_n": 40,
+          "predicted_ms": 970.594,
+          "predicted_per_token_ms": 24.88702564102564,
+          "predicted_per_second": 40.18157952758826
+        },
+        "prompt_cache_tokens": 0,
+        "met_chat_target": true
+      },
+      {
+        "prompt_sha256": "ef675ee07e92802b59799687fab1ec0d824c831481ca722735e183b71bb8f5cb",
+        "ttft_s": 0.23627381500045885,
+        "first_token_id_s": 0.23627381500045885,
+        "stream_token_sha256": "118fbe5af680f32c3528eaf8719950bda4a9fca2e8a2a0de54fbad37866a2382",
+        "stream_text_sha256": "296c92cd1f2a2e6cff42c6b234904bb86e0d9a2b47bb829a72c8d3d7f31e3da8",
+        "token_ids_observed": 40,
+        "token_ids_at_first_text": 1,
+        "later_ids": 39,
+        "decode_32_s": 0.9452757510007359,
+        "decode_tps": 33.852555686658135,
+        "complete_stream": true,
+        "truncated": false,
+        "server_timings": {
+          "cache_n": 0,
+          "prompt_n": 19,
+          "prompt_ms": 234.09,
+          "prompt_per_token_ms": 12.320526315789474,
+          "prompt_per_second": 81.16536374898543,
+          "predicted_n": 40,
+          "predicted_ms": 1149.127,
+          "predicted_per_token_ms": 29.464794871794872,
+          "predicted_per_second": 33.93880745992393
+        },
+        "prompt_cache_tokens": 0,
+        "met_chat_target": true
+      }
+    ]
+  },
+  "row_receipt": {
+    "batches": 0,
+    "response_body_bytes": 0
+  },
+  "pairs": [
+    {
+      "prompt_sha256": "2df6b7011582bbafabc189ae07c134d90f56495da121b7a3d2f7616d1ea74335",
+      "same_input_tokens": true,
+      "both_complete_and_long": true,
+      "exact_output": true,
+      "remote_speed_pass": true
+    },
+    {
+      "prompt_sha256": "5cd0c73130e248877f7df07e566fa511655412e22955e5ed7de20eb5e778f1f2",
+      "same_input_tokens": true,
+      "both_complete_and_long": true,
+      "exact_output": true,
+      "remote_speed_pass": true
+    },
+    {
+      "prompt_sha256": "ef675ee07e92802b59799687fab1ec0d824c831481ca722735e183b71bb8f5cb",
+      "same_input_tokens": true,
+      "both_complete_and_long": true,
+      "exact_output": true,
+      "remote_speed_pass": true
+    }
+  ],
+  "same_greedy_output": true,
+  "remote_rows_observed": false,
+  "meets_full_qwen_target": false
+}

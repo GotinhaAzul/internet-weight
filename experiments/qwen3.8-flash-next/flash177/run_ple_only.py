@@ -123,6 +123,16 @@ def supply(control, fd, table, client, max_allocated, *, evict=False):
              supply_ms=round((time.monotonic()-t)*1000, 3))
 
 
+
+def server_command(backend, model, a, alias):
+    """Share exactly the same inference switches with the local parity control."""
+    return [str(backend), '-m', str(model), '--alias', alias,
+            '--host', '127.0.0.1', '--port', str(a.port), '-c', str(a.context),
+            '-np', '1', '-ngl', a.gpu_layers, '--n-cpu-moe', str(a.cpu_moe_layers), '-t', str(a.threads),
+            '-b', '64', '-ub', '32', '--lazy-mode', 'on', '--fit', 'off',
+            '--no-repack', '--no-warmup', '--cache-ram', '0', '--load-mode', 'mmap']
+
+
 def run(a):
     backend, hook, core = (p.resolve(strict=True) for p in (a.backend, a.hook, a.core))
     check_core(core, a.quant, a.verify_core)
@@ -154,11 +164,7 @@ def run(a):
                         env.pop(key, None)
                     if a.ple_evict:
                         env['IW_PLE_PAGE_WINDOW'] = '1'
-                    cmd = [str(backend), '-m', str(model), '--alias', f'qwen3.8-fn-{a.quant.lower()}-ple',
-                           '--host', '127.0.0.1', '--port', str(a.port), '-c', str(a.context),
-                           '-np', '1', '-ngl', a.gpu_layers, '--n-cpu-moe', str(a.cpu_moe_layers), '-t', str(a.threads),
-                           '-b', '64', '-ub', '32', '--lazy-mode', 'on', '--fit', 'off',
-                           '--no-repack', '--no-warmup', '--cache-ram', '0', '--load-mode', 'mmap']
+                    cmd = server_command(backend, model, a, f'qwen3.8-fn-{a.quant.lower()}-ple')
                     with subprocess.Popen(cmd, env=env, pass_fds=(fd, child.fileno())) as proc:
                         child.close()
                         try:
