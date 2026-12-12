@@ -68,8 +68,6 @@ def launch(args, path, fd, layout, store, const_bytes, context):
                     if output['first'] is None and chunk.strip():
                         output['first']=round(time.monotonic()-start,3)
                     output['visible'].extend(chunk)
-                    sys.stdout.buffer.write(chunk)
-                    sys.stdout.buffer.flush()
             except OSError:
                 output['failed']=True
         with (path/'backend.log').open('w+b') as log:
@@ -99,6 +97,8 @@ def launch(args, path, fd, layout, store, const_bytes, context):
             content=bytes(output['visible']).strip()
             if output['failed'] or reader.is_alive() or not content or content.lower() == b'[end of text]':
                 raise RuntimeError('backend produced no usable visible text')
+        sys.stdout.buffer.write(output['visible'])
+        sys.stdout.buffer.flush()
         emit('result', seconds=round(time.monotonic()-start,3), first_text_from_backend_s=output['first'],
              fixed_staged_bytes=const_bytes, mode=args.mode, complete_file_present=False, **pager.stats)
 

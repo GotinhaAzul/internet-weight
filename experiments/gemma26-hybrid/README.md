@@ -52,9 +52,13 @@ Use the same pinned Q4, prompt, batch, context and CPU settings for timing
 `sync` versus `overlap`. Use separate cold caches or run both warm with
 verified comparable cache state. JSON on stderr reports staging time,
 first visible text after backend launch, origin bytes, cache hits and time
-waiting for expert operations. The first-text figure excludes initial
-fixed staging; include it when comparing cold starts. These are not
-production chat-speed claims. Output parity against a full model should
+waiting for expert operations. The backend’s first-text figure excludes initial fixed staging. The CLI
+releases its buffered text only after validating the native operation receipts; include it when comparing cold starts. These are not
+production chat-speed claims. On a completely cold cache, eight experts in
+each of 30 layers represent roughly 803 MB of routed weights per position,
+so overlap alone cannot promise chat speed over the internet. Range IDs also
+reveal which weights are in use; the prompt text is not sent to the host.
+Output parity against a full model should
 be checked separately with the same engine and decode flags.
 
 ## Verification
