@@ -1,0 +1,1249 @@
+{
+  "scope": "64 MiB owned disposable file on cloud ext4 virtual storage; generated 90-byte rows, random exact offsets, pread gather only. Page residency checked with mincore. No HTTP/WAN, S3, full PLE file or Qwen model.",
+  "page_bytes": 4096,
+  "fixture_bytes": 67108864,
+  "per_case_trials": 24,
+  "results": [
+    {
+      "rows": 16,
+      "request_workers": 1,
+      "cold_guest_file_cache": false,
+      "response_body_bytes": 1440,
+      "median_ms": 0.007912,
+      "p95_ms": 0.011367,
+      "median_process_read_bytes": 0.0,
+      "trials": [
+        {
+          "ms": 0.007161,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.007932,
+          "process_read_bytes": 0,
+          "distinct_pages": 17,
+          "resident_pages_before": 17
+        },
+        {
+          "ms": 0.011367,
+          "process_read_bytes": 0,
+          "distinct_pages": 18,
+          "resident_pages_before": 18
+        },
+        {
+          "ms": 0.011617,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.009765,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.007902,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.007892,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.007842,
+          "process_read_bytes": 0,
+          "distinct_pages": 18,
+          "resident_pages_before": 18
+        },
+        {
+          "ms": 0.00708,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.00704,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.007801,
+          "process_read_bytes": 0,
+          "distinct_pages": 17,
+          "resident_pages_before": 17
+        },
+        {
+          "ms": 0.007982,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.008833,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.007792,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.007331,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.00703,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.008323,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.007221,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.008153,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.009264,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.007922,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.006991,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.008523,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.007932,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        }
+      ]
+    },
+    {
+      "rows": 16,
+      "request_workers": 4,
+      "cold_guest_file_cache": false,
+      "response_body_bytes": 1440,
+      "median_ms": 0.271809,
+      "p95_ms": 0.35213,
+      "median_process_read_bytes": 0.0,
+      "trials": [
+        {
+          "ms": 0.445641,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.285089,
+          "process_read_bytes": 0,
+          "distinct_pages": 17,
+          "resident_pages_before": 17
+        },
+        {
+          "ms": 0.292811,
+          "process_read_bytes": 0,
+          "distinct_pages": 18,
+          "resident_pages_before": 18
+        },
+        {
+          "ms": 0.290677,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.228193,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.35213,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.224829,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.309245,
+          "process_read_bytes": 0,
+          "distinct_pages": 18,
+          "resident_pages_before": 18
+        },
+        {
+          "ms": 0.288624,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.303757,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.241633,
+          "process_read_bytes": 0,
+          "distinct_pages": 17,
+          "resident_pages_before": 17
+        },
+        {
+          "ms": 0.290167,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.274452,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.217477,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.269165,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.169235,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.276786,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.181042,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.248093,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.255324,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.288775,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.234783,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.111608,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        },
+        {
+          "ms": 0.119299,
+          "process_read_bytes": 0,
+          "distinct_pages": 16,
+          "resident_pages_before": 16
+        }
+      ]
+    },
+    {
+      "rows": 16,
+      "request_workers": 1,
+      "cold_guest_file_cache": true,
+      "response_body_bytes": 1440,
+      "median_ms": 1.419652,
+      "p95_ms": 1.88752,
+      "median_process_read_bytes": 65536.0,
+      "trials": [
+        {
+          "ms": 2.092138,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.88752,
+          "process_read_bytes": 69632,
+          "distinct_pages": 17,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.58133,
+          "process_read_bytes": 73728,
+          "distinct_pages": 18,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.622561,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.454498,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.724215,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.857245,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.397182,
+          "process_read_bytes": 73728,
+          "distinct_pages": 18,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.32922,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.437363,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.304783,
+          "process_read_bytes": 69632,
+          "distinct_pages": 17,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.337483,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.271123,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.43515,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.377603,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.45555,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.467218,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.22325,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.38248,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.30236,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.267698,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.404153,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.202269,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.817825,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        }
+      ]
+    },
+    {
+      "rows": 16,
+      "request_workers": 4,
+      "cold_guest_file_cache": true,
+      "response_body_bytes": 1440,
+      "median_ms": 0.815016,
+      "p95_ms": 1.82088,
+      "median_process_read_bytes": 65536.0,
+      "trials": [
+        {
+          "ms": 1.639447,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.763985,
+          "process_read_bytes": 69632,
+          "distinct_pages": 17,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.686143,
+          "process_read_bytes": 73728,
+          "distinct_pages": 18,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 3.073976,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.979074,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.82088,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.916469,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.660303,
+          "process_read_bytes": 73728,
+          "distinct_pages": 18,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.568826,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.69084,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.246345,
+          "process_read_bytes": 69632,
+          "distinct_pages": 17,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.826974,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.856889,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.971872,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.580364,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.550278,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 1.031241,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.766834,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.641074,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.650949,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.603608,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.803058,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.58471,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 0.864,
+          "process_read_bytes": 65536,
+          "distinct_pages": 16,
+          "resident_pages_before": 0
+        }
+      ]
+    },
+    {
+      "rows": 512,
+      "request_workers": 1,
+      "cold_guest_file_cache": false,
+      "response_body_bytes": 46080,
+      "median_ms": 0.262309,
+      "p95_ms": 0.297117,
+      "median_process_read_bytes": 0.0,
+      "trials": [
+        {
+          "ms": 0.268494,
+          "process_read_bytes": 0,
+          "distinct_pages": 518,
+          "resident_pages_before": 518
+        },
+        {
+          "ms": 0.251588,
+          "process_read_bytes": 0,
+          "distinct_pages": 521,
+          "resident_pages_before": 521
+        },
+        {
+          "ms": 0.289316,
+          "process_read_bytes": 0,
+          "distinct_pages": 513,
+          "resident_pages_before": 513
+        },
+        {
+          "ms": 0.297117,
+          "process_read_bytes": 0,
+          "distinct_pages": 511,
+          "resident_pages_before": 511
+        },
+        {
+          "ms": 0.259811,
+          "process_read_bytes": 0,
+          "distinct_pages": 517,
+          "resident_pages_before": 517
+        },
+        {
+          "ms": 0.251999,
+          "process_read_bytes": 0,
+          "distinct_pages": 518,
+          "resident_pages_before": 518
+        },
+        {
+          "ms": 0.279901,
+          "process_read_bytes": 0,
+          "distinct_pages": 506,
+          "resident_pages_before": 506
+        },
+        {
+          "ms": 0.260071,
+          "process_read_bytes": 0,
+          "distinct_pages": 512,
+          "resident_pages_before": 512
+        },
+        {
+          "ms": 0.254853,
+          "process_read_bytes": 0,
+          "distinct_pages": 515,
+          "resident_pages_before": 515
+        },
+        {
+          "ms": 0.268794,
+          "process_read_bytes": 0,
+          "distinct_pages": 508,
+          "resident_pages_before": 508
+        },
+        {
+          "ms": 0.25924,
+          "process_read_bytes": 0,
+          "distinct_pages": 510,
+          "resident_pages_before": 510
+        },
+        {
+          "ms": 0.270387,
+          "process_read_bytes": 0,
+          "distinct_pages": 514,
+          "resident_pages_before": 514
+        },
+        {
+          "ms": 0.264919,
+          "process_read_bytes": 0,
+          "distinct_pages": 513,
+          "resident_pages_before": 513
+        },
+        {
+          "ms": 0.201613,
+          "process_read_bytes": 0,
+          "distinct_pages": 517,
+          "resident_pages_before": 517
+        },
+        {
+          "ms": 0.193,
+          "process_read_bytes": 0,
+          "distinct_pages": 509,
+          "resident_pages_before": 509
+        },
+        {
+          "ms": 0.264548,
+          "process_read_bytes": 0,
+          "distinct_pages": 517,
+          "resident_pages_before": 517
+        },
+        {
+          "ms": 0.252771,
+          "process_read_bytes": 0,
+          "distinct_pages": 517,
+          "resident_pages_before": 517
+        },
+        {
+          "ms": 0.296747,
+          "process_read_bytes": 0,
+          "distinct_pages": 517,
+          "resident_pages_before": 517
+        },
+        {
+          "ms": 0.301494,
+          "process_read_bytes": 0,
+          "distinct_pages": 513,
+          "resident_pages_before": 513
+        },
+        {
+          "ms": 0.238689,
+          "process_read_bytes": 0,
+          "distinct_pages": 520,
+          "resident_pages_before": 520
+        },
+        {
+          "ms": 0.189345,
+          "process_read_bytes": 0,
+          "distinct_pages": 520,
+          "resident_pages_before": 520
+        },
+        {
+          "ms": 0.191148,
+          "process_read_bytes": 0,
+          "distinct_pages": 512,
+          "resident_pages_before": 512
+        },
+        {
+          "ms": 0.290978,
+          "process_read_bytes": 0,
+          "distinct_pages": 516,
+          "resident_pages_before": 516
+        },
+        {
+          "ms": 0.275084,
+          "process_read_bytes": 0,
+          "distinct_pages": 513,
+          "resident_pages_before": 513
+        }
+      ]
+    },
+    {
+      "rows": 512,
+      "request_workers": 4,
+      "cold_guest_file_cache": false,
+      "response_body_bytes": 46080,
+      "median_ms": 2.626622,
+      "p95_ms": 3.936533,
+      "median_process_read_bytes": 0.0,
+      "trials": [
+        {
+          "ms": 3.492245,
+          "process_read_bytes": 0,
+          "distinct_pages": 518,
+          "resident_pages_before": 518
+        },
+        {
+          "ms": 3.936533,
+          "process_read_bytes": 0,
+          "distinct_pages": 521,
+          "resident_pages_before": 521
+        },
+        {
+          "ms": 3.445385,
+          "process_read_bytes": 0,
+          "distinct_pages": 513,
+          "resident_pages_before": 513
+        },
+        {
+          "ms": 2.708826,
+          "process_read_bytes": 0,
+          "distinct_pages": 511,
+          "resident_pages_before": 511
+        },
+        {
+          "ms": 2.264317,
+          "process_read_bytes": 0,
+          "distinct_pages": 517,
+          "resident_pages_before": 517
+        },
+        {
+          "ms": 4.087951,
+          "process_read_bytes": 0,
+          "distinct_pages": 518,
+          "resident_pages_before": 518
+        },
+        {
+          "ms": 1.776333,
+          "process_read_bytes": 0,
+          "distinct_pages": 506,
+          "resident_pages_before": 506
+        },
+        {
+          "ms": 2.421474,
+          "process_read_bytes": 0,
+          "distinct_pages": 512,
+          "resident_pages_before": 512
+        },
+        {
+          "ms": 2.292989,
+          "process_read_bytes": 0,
+          "distinct_pages": 515,
+          "resident_pages_before": 515
+        },
+        {
+          "ms": 2.096584,
+          "process_read_bytes": 0,
+          "distinct_pages": 508,
+          "resident_pages_before": 508
+        },
+        {
+          "ms": 3.247365,
+          "process_read_bytes": 0,
+          "distinct_pages": 510,
+          "resident_pages_before": 510
+        },
+        {
+          "ms": 0.971581,
+          "process_read_bytes": 0,
+          "distinct_pages": 514,
+          "resident_pages_before": 514
+        },
+        {
+          "ms": 3.558964,
+          "process_read_bytes": 0,
+          "distinct_pages": 513,
+          "resident_pages_before": 513
+        },
+        {
+          "ms": 2.35296,
+          "process_read_bytes": 0,
+          "distinct_pages": 517,
+          "resident_pages_before": 517
+        },
+        {
+          "ms": 3.866066,
+          "process_read_bytes": 0,
+          "distinct_pages": 509,
+          "resident_pages_before": 509
+        },
+        {
+          "ms": 2.544418,
+          "process_read_bytes": 0,
+          "distinct_pages": 517,
+          "resident_pages_before": 517
+        },
+        {
+          "ms": 3.405442,
+          "process_read_bytes": 0,
+          "distinct_pages": 517,
+          "resident_pages_before": 517
+        },
+        {
+          "ms": 2.904028,
+          "process_read_bytes": 0,
+          "distinct_pages": 517,
+          "resident_pages_before": 517
+        },
+        {
+          "ms": 3.357592,
+          "process_read_bytes": 0,
+          "distinct_pages": 513,
+          "resident_pages_before": 513
+        },
+        {
+          "ms": 1.753318,
+          "process_read_bytes": 0,
+          "distinct_pages": 520,
+          "resident_pages_before": 520
+        },
+        {
+          "ms": 3.458052,
+          "process_read_bytes": 0,
+          "distinct_pages": 520,
+          "resident_pages_before": 520
+        },
+        {
+          "ms": 1.598244,
+          "process_read_bytes": 0,
+          "distinct_pages": 512,
+          "resident_pages_before": 512
+        },
+        {
+          "ms": 1.326927,
+          "process_read_bytes": 0,
+          "distinct_pages": 516,
+          "resident_pages_before": 516
+        },
+        {
+          "ms": 0.894155,
+          "process_read_bytes": 0,
+          "distinct_pages": 513,
+          "resident_pages_before": 513
+        }
+      ]
+    },
+    {
+      "rows": 512,
+      "request_workers": 1,
+      "cold_guest_file_cache": true,
+      "response_body_bytes": 46080,
+      "median_ms": 59.916261,
+      "p95_ms": 544.174507,
+      "median_process_read_bytes": 2107392.0,
+      "trials": [
+        {
+          "ms": 59.158551,
+          "process_read_bytes": 2121728,
+          "distinct_pages": 518,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 57.099503,
+          "process_read_bytes": 2134016,
+          "distinct_pages": 521,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 60.350595,
+          "process_read_bytes": 2101248,
+          "distinct_pages": 513,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 58.454041,
+          "process_read_bytes": 2093056,
+          "distinct_pages": 511,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 544.174507,
+          "process_read_bytes": 2117632,
+          "distinct_pages": 517,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 66.627681,
+          "process_read_bytes": 2121728,
+          "distinct_pages": 518,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 59.946056,
+          "process_read_bytes": 2072576,
+          "distinct_pages": 506,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 292.688749,
+          "process_read_bytes": 2097152,
+          "distinct_pages": 512,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 53.253973,
+          "process_read_bytes": 2109440,
+          "distinct_pages": 515,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 108.091535,
+          "process_read_bytes": 2080768,
+          "distinct_pages": 508,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 55.515966,
+          "process_read_bytes": 2088960,
+          "distinct_pages": 510,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 56.81137,
+          "process_read_bytes": 2105344,
+          "distinct_pages": 514,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 56.25634,
+          "process_read_bytes": 2101248,
+          "distinct_pages": 513,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 54.929784,
+          "process_read_bytes": 2117632,
+          "distinct_pages": 517,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 75.564307,
+          "process_read_bytes": 2084864,
+          "distinct_pages": 509,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 551.444174,
+          "process_read_bytes": 2117632,
+          "distinct_pages": 517,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 63.356697,
+          "process_read_bytes": 2117632,
+          "distinct_pages": 517,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 58.234747,
+          "process_read_bytes": 2117632,
+          "distinct_pages": 517,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 63.769103,
+          "process_read_bytes": 2101248,
+          "distinct_pages": 513,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 55.281824,
+          "process_read_bytes": 2129920,
+          "distinct_pages": 520,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 59.886466,
+          "process_read_bytes": 2129920,
+          "distinct_pages": 520,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 59.950332,
+          "process_read_bytes": 2097152,
+          "distinct_pages": 512,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 103.911418,
+          "process_read_bytes": 2113536,
+          "distinct_pages": 516,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 59.669008,
+          "process_read_bytes": 2101248,
+          "distinct_pages": 513,
+          "resident_pages_before": 0
+        }
+      ]
+    },
+    {
+      "rows": 512,
+      "request_workers": 4,
+      "cold_guest_file_cache": true,
+      "response_body_bytes": 46080,
+      "median_ms": 22.269213,
+      "p95_ms": 460.811294,
+      "median_process_read_bytes": 2107392.0,
+      "trials": [
+        {
+          "ms": 19.294634,
+          "process_read_bytes": 2121728,
+          "distinct_pages": 518,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 23.539622,
+          "process_read_bytes": 2134016,
+          "distinct_pages": 521,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 18.596884,
+          "process_read_bytes": 2101248,
+          "distinct_pages": 513,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 18.87953,
+          "process_read_bytes": 2093056,
+          "distinct_pages": 511,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 513.240447,
+          "process_read_bytes": 2117632,
+          "distinct_pages": 517,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 17.769589,
+          "process_read_bytes": 2121728,
+          "distinct_pages": 518,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 18.12928,
+          "process_read_bytes": 2072576,
+          "distinct_pages": 506,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 460.811294,
+          "process_read_bytes": 2097152,
+          "distinct_pages": 512,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 37.274315,
+          "process_read_bytes": 2109440,
+          "distinct_pages": 515,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 22.438115,
+          "process_read_bytes": 2080768,
+          "distinct_pages": 508,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 19.645774,
+          "process_read_bytes": 2088960,
+          "distinct_pages": 510,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 16.988236,
+          "process_read_bytes": 2105344,
+          "distinct_pages": 514,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 44.817672,
+          "process_read_bytes": 2101248,
+          "distinct_pages": 513,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 22.100311,
+          "process_read_bytes": 2117632,
+          "distinct_pages": 517,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 32.374282,
+          "process_read_bytes": 2084864,
+          "distinct_pages": 509,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 25.640428,
+          "process_read_bytes": 2117632,
+          "distinct_pages": 517,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 36.078766,
+          "process_read_bytes": 2117632,
+          "distinct_pages": 517,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 25.309665,
+          "process_read_bytes": 2117632,
+          "distinct_pages": 517,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 19.19726,
+          "process_read_bytes": 2101248,
+          "distinct_pages": 513,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 18.61157,
+          "process_read_bytes": 2129920,
+          "distinct_pages": 520,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 17.584255,
+          "process_read_bytes": 2129920,
+          "distinct_pages": 520,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 146.868625,
+          "process_read_bytes": 2097152,
+          "distinct_pages": 512,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 95.013451,
+          "process_read_bytes": 2113536,
+          "distinct_pages": 516,
+          "resident_pages_before": 0
+        },
+        {
+          "ms": 20.037235,
+          "process_read_bytes": 2101248,
+          "distinct_pages": 513,
+          "resident_pages_before": 0
+        }
+      ]
+    }
+  ],
+  "environment": "Linux cloud VM, 4 KiB pages, ext4 virtual block storage"
+}

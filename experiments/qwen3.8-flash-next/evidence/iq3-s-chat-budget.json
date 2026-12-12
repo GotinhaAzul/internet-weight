@@ -1,0 +1,35 @@
+{
+  "checkpoint_revision": "ed59f92082b1e93c0e96d60a8b11aab089b52f09",
+  "cache_bytes": 180000000,
+  "link_gbps": 1.0,
+  "target_tps": 5.0,
+  "rtt_ms": 20.0,
+  "bounds": {
+    "active_expert_bytes_per_decode_position": 982272000,
+    "min_exact_pager_expert_bytes_per_position": 802272000,
+    "link_budget_bytes_per_token": 25000000.0,
+    "required_active_byte_hit_fraction_ignoring_other_costs": 0.9745488011467293,
+    "ideal_pager_ceiling_tokens_per_s": 0.1558075066810259,
+    "minimum_gbps_for_pager_at_target": 32.09088,
+    "cold_fixed_download_floor_s": 36.201582592,
+    "batch_positions_minimum_if_perfect_expert_overlap": 33,
+    "per_layer_rpc_ideal_fp32_bytes_per_position": 983040,
+    "per_layer_rpc_rtt_only_floor_ms_per_position": 960.0,
+    "per_layer_rpc_rtt_only_ceiling_tokens_per_s": 1.0416666666666667,
+    "ple_response_bytes_per_position_before_hits": 1440,
+    "ple_id_bytes_per_position_before_hits": 64,
+    "dense_ple_one_rpc_rtt_only_floor_ms": 20.0
+  },
+  "recorded_trace": [
+    {
+      "pass": 1,
+      "kind": "batched_prefill",
+      "max_positions_in_layer": 4,
+      "hits": 0,
+      "misses": 1359,
+      "active_expert_union_bytes": 2764723200,
+      "exact_expert_miss_bytes": 2764723200
+    }
+  ],
+  "note": "Decimal MB/GB. Expert payload excludes range coalescing overhead, protocol, PLE, compute, and latency."
+}

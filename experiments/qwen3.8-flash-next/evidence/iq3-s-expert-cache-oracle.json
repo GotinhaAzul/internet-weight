@@ -1,0 +1,98 @@
+{
+  "scope": "Exact optimizer of demand-only retention on two actual IQ3_S decode positions with full knowledge of future layer demands; not a production caching strategy.",
+  "trace_sha256": "330d64dc270769002bb25f314010edc8c9829257a1371eefcc0d560c416b980c",
+  "first_use_bytes_by_decode_even_with_infinite_demand_only_cache": [
+    224435200,
+    137420800
+  ],
+  "total_active_bytes_per_decode": 982272000,
+  "per_token_budget_at_1gbps_5tps_bytes": 25000000,
+  "cache_cases": [
+    {
+      "cache_bytes": 180000000,
+      "optimal_total_two_decode_miss_bytes": 1654348800,
+      "lru_total_two_decode_miss_bytes": 1964544000,
+      "one_optimal_plan_miss_bytes_by_decode": [
+        830310400,
+        824038400
+      ],
+      "lru_miss_bytes_by_decode": [
+        982272000,
+        982272000
+      ],
+      "candidate_reuse_intervals": 782,
+      "peak_capacity_used_bytes": 179993600,
+      "two_decode_bandwidth_only_ceiling_tps_at_1gbps": 0.15111686241740557
+    },
+    {
+      "cache_bytes": 512000000,
+      "optimal_total_two_decode_miss_bytes": 993536000,
+      "lru_total_two_decode_miss_bytes": 1964544000,
+      "one_optimal_plan_miss_bytes_by_decode": [
+        500633600,
+        492902400
+      ],
+      "lru_miss_bytes_by_decode": [
+        982272000,
+        982272000
+      ],
+      "candidate_reuse_intervals": 782,
+      "peak_capacity_used_bytes": 512000000,
+      "two_decode_bandwidth_only_ceiling_tps_at_1gbps": 0.2516265137851069
+    },
+    {
+      "cache_bytes": 1024000000,
+      "optimal_total_two_decode_miss_bytes": 481536000,
+      "lru_total_two_decode_miss_bytes": 1457612800,
+      "one_optimal_plan_miss_bytes_by_decode": [
+        316928000,
+        164608000
+      ],
+      "lru_miss_bytes_by_decode": [
+        942540800,
+        515072000
+      ],
+      "candidate_reuse_intervals": 782,
+      "peak_capacity_used_bytes": 1024000000,
+      "two_decode_bandwidth_only_ceiling_tps_at_1gbps": 0.5191719829877725
+    },
+    {
+      "cache_bytes": 1474000000,
+      "optimal_total_two_decode_miss_bytes": 361856000,
+      "lru_total_two_decode_miss_bytes": 1271270400,
+      "one_optimal_plan_miss_bytes_by_decode": [
+        224435200,
+        137420800
+      ],
+      "lru_miss_bytes_by_decode": [
+        756198400,
+        515072000
+      ],
+      "candidate_reuse_intervals": 782,
+      "peak_capacity_used_bytes": 1143680000,
+      "two_decode_bandwidth_only_ceiling_tps_at_1gbps": 0.6908825610187478
+    },
+    {
+      "cache_bytes": 2048000000,
+      "optimal_total_two_decode_miss_bytes": 361856000,
+      "lru_total_two_decode_miss_bytes": 981171200,
+      "one_optimal_plan_miss_bytes_by_decode": [
+        224435200,
+        137420800
+      ],
+      "lru_miss_bytes_by_decode": [
+        574694400,
+        406476800
+      ],
+      "candidate_reuse_intervals": 782,
+      "peak_capacity_used_bytes": 1143680000,
+      "two_decode_bandwidth_only_ceiling_tps_at_1gbps": 0.6908825610187478
+    }
+  ],
+  "limits": [
+    "The trace is very short, not a representative prompt suite.",
+    "No predictive fetch, coalescing, PLE, network or computation latency.",
+    "Optimizer minimizes total misses across both positions; each output position is not minimized alone.",
+    "Upper end of cache sweep spends almost all space beyond fixed weights; excludes runtime overhead."
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "revision": "ed59f92082b1e93c0e96d60a8b11aab089b52f09",
+  "sample_rows": 16,
+  "row_bytes": 90,
+  "request_body_bytes": 64,
+  "response_body_bytes": 1440,
+  "reference_rows_sha256": "0d26eb4a6f66933a5ed22ff60fa39a44639e5c2a394e4f01cd3f81ca93b055e7",
+  "byte_exact": true,
+  "cdn_header_and_sample_setup_s": 13.544,
+  "first_local_post_ms": 0.725,
+  "warm_loopback_posts": 60,
+  "warm_p50_ms": 0.441,
+  "warm_p95_ms": 0.534,
+  "caveat": "Real pinned GGUF rows. Sample-only memory fixture, loopback HTTP, not WAN, storage, full inference or token speed."
+}

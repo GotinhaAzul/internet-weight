@@ -3,6 +3,7 @@ import argparse, concurrent.futures, ctypes as C, fcntl, json, os, socket, struc
 from pathlib import Path
 from hf_ranges import ExactRanges
 from layout import parse, M
+from ple_rows import PLEClient, install_rows, pinned_table
 from run_sparse_qwen import Pager, available, emit, proc, receive
 
 def memfd(name, size):
@@ -27,7 +28,7 @@ def run(args):
     files = [x for x in revision["siblings"] if x["rfilename"].startswith("IQ3_S/") and x["rfilename"].endswith(".gguf")]
     assert len(files)==2
     srcs = [ExactRanges("https://huggingface.co/"+revision["id"]+"/resolve/"+revision["sha"]+"/"+x["rfilename"], x["size"]) for x in files]
-    routes=[]; dyl=None; fds=[]; sockets=[]; paths=[]; errors=[]; peak=[0]; stop=threading.Event()
+    routes=[]; ple_client=None; dyl=None; fds=[]; sockets=[]; paths=[]; errors=[]; peak=[0]; stop=threading.Event()
     emb_seen=set(); ple_requested=[0]; ple_s=[0.0]
     stopped=[]
     def sample_memory():
@@ -55,6 +56,10 @@ def run(args):
         assert len(t2)==1 and t2[0][0]=="per_layer_token_embd.weight" and t2[0][1]==(160,320001536)
         ple_stride=g.ggml_row_size(t2[0][2],t2[0][1][0]); ple_start=h2+t2[0][3]
         assert ple_start+ple_stride*t2[0][1][1]==files[1]["size"]
+        ple_table=pinned_table()
+        if args.ple_row_url:
+          assert (ple_table.start,ple_table.stride,ple_table.size)==(ple_start,ple_stride,files[1]["size"])
+          ple_client=PLEClient(args.ple_row_url,ple_table,os.environ.get("IW_PLE_TOKEN"))
         table={i:[] for i in range(48)}; intervals=[]
         for n,shape,q,offset in t1:
           if n.endswith("_exps.weight"):
@@ -100,6 +105,7 @@ def run(args):
         core,cores=socket.socketpair(); emb,embs=socket.socketpair(); sockets.extend((core,cores,emb,embs))
         for s in (core,emb): s.settimeout(1200)
         env=dict(os.environ,IW_SPARSE_MODEL_FD=str(fd),IW_PLE_MODEL_FD=str(plefd),IW_SPARSE_CONTROL_FD=str(cores.fileno()),IW_PLE_CONTROL_FD=str(embs.fileno()),LD_PRELOAD=str(args.hook.resolve()),LD_LIBRARY_PATH=str(back.parent)+':'+os.environ.get("LD_LIBRARY_PATH",""))
+        env.pop("IW_PLE_TOKEN",None)
         cmd=[str(back),"-m",str(paths[0]),"--lazy-mode","on","--fit","off","--no-warmup","--no-repack","-ngl","0","-c","256","-t","4","-tb","4","-b","8","-ub","8","-no-cnv","--no-display-prompt","--temp","0","-n",str(args.tokens),"-p",args.prompt]
         def emb_supply(i):
           a=ple_start+i*ple_stride;b=a+ple_stride
@@ -114,8 +120,12 @@ def run(args):
               ids=set(struct.unpack(f"<{n}I",receive(emb,n*4)))
               if max(ids)>=t2[0][1][1]:raise ValueError("bad PLE index")
               started=time.monotonic(); new=ids-emb_seen
-              emb_seen.update(plepool.map(emb_supply,new));ple_requested[0]+=n;ple_s[0]+=time.monotonic()-started
-              emit("ple_rows",batch_rows=n,new_rows=len(new),bytes=len(new)*ple_stride,seconds=time.monotonic()-t0)
+              if ple_client:
+                supplied=install_rows(plefd,ple_table,emb_seen,new,ple_client)
+              else:
+                emb_seen.update(plepool.map(emb_supply,new));supplied=len(new)
+              ple_requested[0]+=n; latency=time.monotonic()-started; ple_s[0]+=latency
+              emit("ple_rows",batch_rows=n,new_rows=supplied,bytes=supplied*ple_stride,supply_s=latency,seconds=time.monotonic()-t0)
               emb.sendall(b"Y")
           except BaseException as e:
             errors.append(repr(e))
@@ -143,8 +153,8 @@ def run(args):
           for th in threads:th.join(timeout=5)
         text=(out/"stdout.log").read_text(errors="replace").strip()
         emit("summary",stdout=text,exit_code=code,errors=errors+stopped,observed_layers=sorted(seen),fixed_bytes=staged,
-             core_http_bytes=16*M+staged-h1+pager.wire_bytes,ple_http_bytes=16*M+len(emb_seen)*ple_stride,
-             ple_rows=len(emb_seen),ple_requested=ple_requested[0],peak_estimated_bytes=peak[0],swap_bytes=0,seconds=time.monotonic()-t0)
+             core_http_bytes=16*M+staged-h1+pager.wire_bytes,ple_http_bytes=16*M+(ple_client.stats["response_body_bytes"] if ple_client else len(emb_seen)*ple_stride),
+             ple_rows=len(emb_seen),ple_requested=ple_requested[0],ple_supply_seconds=ple_s[0],ple_batch_http=ple_client.stats if ple_client else None,peak_estimated_bytes=peak[0],swap_bytes=0,seconds=time.monotonic()-t0)
         if code or errors or stopped or not text or not emb_seen or len(seen)!=48:raise RuntimeError("incomplete proof")
     finally:
       stop.set();sampler.join(timeout=2)
@@ -152,11 +162,13 @@ def run(args):
       for s in sockets:s.close()
       for f in fds:os.close(f)
       for p in paths:p.unlink(missing_ok=True)
+      if ple_client:ple_client.close()
       for src in srcs:src.close()
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--backend",type=Path,required=True);p.add_argument("--hook",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--workers",type=int,default=24);p.add_argument("--cache-mb",type=int,default=180);p.add_argument("--chunk-mib",type=int,default=8);p.add_argument("--gap-kib",type=int,default=768)
+    p.add_argument("--ple-row-url",help="Optional batched PLE row server (weights only; experts still stream as before)")
     p.add_argument("--overlap-stage",action="store_true");p.add_argument("--prompt",default="1+1=");p.add_argument("--tokens",type=int,default=1)
     run(p.parse_args())

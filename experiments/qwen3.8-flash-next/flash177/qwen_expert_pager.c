@@ -35,6 +35,7 @@ void ple_prefetch(const struct ggml_tensor *t,const int32_t *ids,size_t n){
   f(t,ids,n);return;
  }
  if(!n||n>4096||t->ne[0]!=160||t->ne[1]!=320001536)fail("bad PLE row shape");
+ if(getenv("IW_PLE_PAGE_WINDOW")&&ple_ready)fail("PLE prefetch before previous gather completed");
  uint32_t count=n;
  for(size_t i=0;i<n;i++)if(ids[i]<0||ids[i]>=t->ne[1])fail("bad PLE row");
  int fd=atoi(s);put_exact(fd,&count,4);put_exact(fd,ids,n*4);await_yes(fd);
@@ -68,5 +69,34 @@ static bool eval(struct ggml_tensor*t,bool ask,void *ud){(void)ud;
  if(ask&&t->op==GGML_OP_MUL_MAT_ID&&strstr(w,"_exps.weight")){if(sscanf(w,"blk.%d.",&il)!=1||il<0||il>=48||!ready[il])fail("missing router callback before expert matmul");if(strstr(w,"ffn_down_exps.weight"))ready[il]=0;}
  return !ask;
 }
-void ggml_backend_sched_set_eval_callback(ggml_backend_sched_t s,ggml_backend_sched_eval_callback cb,void *d){static void(*f)(ggml_backend_sched_t,ggml_backend_sched_eval_callback,void*);if(!f)f=dlsym(RTLD_NEXT,"ggml_backend_sched_set_eval_callback");if(!f)fail("missing scheduler");const char*x=getenv("IW_SPARSE_CONTROL_FD");if(!x){f(s,cb,d);return;}if(cb)fail("another callback exists");sock=atoi(x);f(s,eval,0);}
+/* Local core needs no expert callbacks, but must never compute over a hole
+   in the PLE memfd if a future loader stops prefetching the table. */
+static bool ple_eval(struct ggml_tensor *t, bool ask, void *ud){
+ (void)ud;
+ if(t->op==GGML_OP_GET_ROWS&&t->src[0]&&!strcmp(ggml_get_name(t->src[0]),"per_layer_token_embd.weight")){
+  if(getenv("IW_PLE_PAGE_WINDOW")){
+   if(ask){
+    if(ple_ready!=1)fail("PLE gather without remote row supply");
+    ple_ready=2;
+    return true; /* b13046 invokes the post-compute callback after backend synchronization */
+   }
+   if(ple_ready!=2)fail("PLE gather completion without a pending gather");
+   ple_ready=0;
+  }else if(ask){
+   if(!ple_ready)fail("PLE gather without remote row supply");
+   ple_ready=0;
+  }
+ }
+ return !ask;
+}
+void ggml_backend_sched_set_eval_callback(ggml_backend_sched_t s,ggml_backend_sched_eval_callback cb,void *d){
+ static void(*f)(ggml_backend_sched_t,ggml_backend_sched_eval_callback,void*);
+ if(!f)f=dlsym(RTLD_NEXT,"ggml_backend_sched_set_eval_callback");
+ if(!f)fail("missing scheduler");
+ const char*x=getenv("IW_SPARSE_CONTROL_FD");
+ if(!x&&!getenv("IW_PLE_CONTROL_FD")){f(s,cb,d);return;}
+ if(cb)fail("another callback exists");
+ if(x){sock=atoi(x);f(s,eval,0);}
+ else f(s,ple_eval,0);
+}
 

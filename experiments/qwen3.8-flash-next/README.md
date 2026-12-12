@@ -68,3 +68,10 @@ Run from this directory with a fresh output directory. Check that the
 summary reports output `2`, exit code 0, no errors, and all 48 routed
 layers. The source is the [ISTA-DASLab IQ3_S GGUF at the pinned revision](https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/tree/ed59f92082b1e93c0e96d60a8b11aab089b52f09/IQ3_S).
 The repository contains no model weights.
+
+## Chat-speed follow-up
+
+[Budget replay and an experimental PLE-only transport](CHAT-SPEED.md) investigate
+a different setup: the whole core stays local and only the lookup table is
+read over the network. This is **not** a faster result for the
+6 GB expert-streaming setup above.

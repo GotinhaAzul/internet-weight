@@ -1,0 +1,291 @@
+{
+  "scope": "local smoke, not Qwen",
+  "build": 13046,
+  "quant": null,
+  "pinned_core_sha256": null,
+  "weight_verification_s": 0,
+  "load_is_not_cold_os_cache": true,
+  "resource_instrumented": true,
+  "settings": {
+    "context": 2048,
+    "cpu_moe_layers": 0,
+    "gpu_layers": "0",
+    "threads": 4,
+    "prefill_ubatch": 32
+  },
+  "local": {
+    "load_to_healthy_s": 0.9156122060012422,
+    "warmup_ids": 8,
+    "trials": [
+      {
+        "prompt_sha256": "2b6ddfa80feed085f3f055a2e36c570bad6cb8b79c833b2bf7f4dc26c234f9b9",
+        "ttft_s": 0.23194760499609401,
+        "first_token_id_s": 0.23194760499609401,
+        "stream_token_sha256": "23326c46ef9c30db218efe1bf8e39e3ce43f75af860558ff9fc121683f2bcd59",
+        "stream_text_sha256": "2b1aa92e0ba51c2116e6ff89734245f0c8a0a6d3ecc78c511d6f5e5fececdd59",
+        "token_ids_observed": 40,
+        "token_ids_at_first_text": 1,
+        "later_ids": 39,
+        "decode_32_s": 0.8857874620007351,
+        "decode_tps": 36.126047582251104,
+        "complete_stream": true,
+        "truncated": false,
+        "server_timings": {
+          "cache_n": 0,
+          "prompt_n": 24,
+          "prompt_ms": 230.38,
+          "prompt_per_token_ms": 9.599166666666667,
+          "prompt_per_second": 104.17570969702231,
+          "predicted_n": 40,
+          "predicted_ms": 1067.951,
+          "predicted_per_token_ms": 27.383358974358973,
+          "predicted_per_second": 36.518529408184456
+        },
+        "prompt_cache_tokens": 0,
+        "met_chat_target": true
+      },
+      {
+        "prompt_sha256": "752b571d23c2eb03c76c779b7881cb7e39cbb169be37ea741a98017f63340297",
+        "ttft_s": 0.2945924980012933,
+        "first_token_id_s": 0.2695951200003037,
+        "stream_token_sha256": "0984619b5653e68625b5231bafec2e219169789cd3e2a7bc4ec494471f586eee",
+        "stream_text_sha256": "5ab3ad9501c0aec760190a94b22a882ef74f9da6860e9c2402ff578b526ead17",
+        "token_ids_observed": 40,
+        "token_ids_at_first_text": 2,
+        "later_ids": 38,
+        "decode_32_s": 0.802938503002224,
+        "decode_tps": 39.853612549841024,
+        "complete_stream": true,
+        "truncated": false,
+        "server_timings": {
+          "cache_n": 0,
+          "prompt_n": 22,
+          "prompt_ms": 264.254,
+          "prompt_per_token_ms": 12.011545454545455,
+          "prompt_per_second": 83.25323363127899,
+          "predicted_n": 40,
+          "predicted_ms": 1002.971,
+          "predicted_per_token_ms": 25.71720512820513,
+          "predicted_per_second": 38.88447422707137
+        },
+        "prompt_cache_tokens": 0,
+        "met_chat_target": true
+      },
+      {
+        "prompt_sha256": "16f9f037cff72b13277943e7692e3b37360d3420be5ac169c8ad4e61fb88dae8",
+        "ttft_s": 0.22849302399845328,
+        "first_token_id_s": 0.22849302399845328,
+        "stream_token_sha256": "81bd241c3e64cb254a822529d95f07bd39e65b740527f9c97c777146971a10f1",
+        "stream_text_sha256": "2f4f66fea3ff9549679708c2368ed7b81b2808adc7224ca745b325705eaaf507",
+        "token_ids_observed": 40,
+        "token_ids_at_first_text": 1,
+        "later_ids": 39,
+        "decode_32_s": 0.8168674609987647,
+        "decode_tps": 39.17404172382427,
+        "complete_stream": true,
+        "truncated": false,
+        "server_timings": {
+          "cache_n": 0,
+          "prompt_n": 25,
+          "prompt_ms": 227.229,
+          "prompt_per_token_ms": 9.08916,
+          "prompt_per_second": 110.02116807273718,
+          "predicted_n": 40,
+          "predicted_ms": 1012.116,
+          "predicted_per_token_ms": 25.95169230769231,
+          "predicted_per_second": 38.533132565832375
+        },
+        "prompt_cache_tokens": 0,
+        "met_chat_target": true
+      }
+    ],
+    "linux_resource_receipt": {
+      "status": "sampled",
+      "sampling_period_floor_s": 1.0,
+      "phases": {
+        "load_and_warmup": {
+          "group_samples": 2,
+          "max_group_members": 1,
+          "peak_group_pss_sampled_kib": 1136134,
+          "peak_group_rss_sampled_kib": 1137880,
+          "sampled_process_counter_deltas": {
+            "read_bytes": 1049616384,
+            "write_bytes": 0,
+            "major_faults": 0
+          },
+          "comparable_counter_intervals": {
+            "read_bytes": 1,
+            "write_bytes": 1,
+            "major_faults": 1
+          }
+        },
+        "measured_prompts": {
+          "group_samples": 4,
+          "max_group_members": 1,
+          "peak_group_pss_sampled_kib": 1139282,
+          "peak_group_rss_sampled_kib": 1141028,
+          "sampled_process_counter_deltas": {
+            "read_bytes": 0,
+            "write_bytes": 0,
+            "major_faults": 0
+          },
+          "comparable_counter_intervals": {
+            "read_bytes": 3,
+            "write_bytes": 3,
+            "major_faults": 3
+          }
+        }
+      },
+      "scope": "Linux private process group only. Sampled host footprint, not a hard cap. RSS double counts shared pages. PSS excludes device VRAM and file cache not mapped into these processes. Counter deltas omit unsampled intervals."
+    }
+  },
+  "candidate": {
+    "load_to_healthy_s": 0.45690468700195197,
+    "warmup_ids": 8,
+    "trials": [
+      {
+        "prompt_sha256": "2b6ddfa80feed085f3f055a2e36c570bad6cb8b79c833b2bf7f4dc26c234f9b9",
+        "ttft_s": 0.24552836200018646,
+        "first_token_id_s": 0.24552836200018646,
+        "stream_token_sha256": "23326c46ef9c30db218efe1bf8e39e3ce43f75af860558ff9fc121683f2bcd59",
+        "stream_text_sha256": "2b1aa92e0ba51c2116e6ff89734245f0c8a0a6d3ecc78c511d6f5e5fececdd59",
+        "token_ids_observed": 40,
+        "token_ids_at_first_text": 1,
+        "later_ids": 39,
+        "decode_32_s": 0.7771333400014555,
+        "decode_tps": 41.17697485471421,
+        "complete_stream": true,
+        "truncated": false,
+        "server_timings": {
+          "cache_n": 0,
+          "prompt_n": 24,
+          "prompt_ms": 233.26,
+          "prompt_per_token_ms": 9.719166666666666,
+          "prompt_per_second": 102.88947955071595,
+          "predicted_n": 40,
+          "predicted_ms": 956.235,
+          "predicted_per_token_ms": 24.518846153846155,
+          "predicted_per_second": 40.7849534894665
+        },
+        "prompt_cache_tokens": 0,
+        "met_chat_target": true
+      },
+      {
+        "prompt_sha256": "752b571d23c2eb03c76c779b7881cb7e39cbb169be37ea741a98017f63340297",
+        "ttft_s": 0.26489962699997704,
+        "first_token_id_s": 0.24068697999609867,
+        "stream_token_sha256": "0984619b5653e68625b5231bafec2e219169789cd3e2a7bc4ec494471f586eee",
+        "stream_text_sha256": "5ab3ad9501c0aec760190a94b22a882ef74f9da6860e9c2402ff578b526ead17",
+        "token_ids_observed": 40,
+        "token_ids_at_first_text": 2,
+        "later_ids": 38,
+        "decode_32_s": 0.7745494350019726,
+        "decode_tps": 41.3143416726119,
+        "complete_stream": true,
+        "truncated": false,
+        "server_timings": {
+          "cache_n": 0,
+          "prompt_n": 22,
+          "prompt_ms": 238.987,
+          "prompt_per_token_ms": 10.863045454545455,
+          "prompt_per_second": 92.05521639252345,
+          "predicted_n": 40,
+          "predicted_ms": 956.365,
+          "predicted_per_token_ms": 24.52217948717949,
+          "predicted_per_second": 40.77940953506245
+        },
+        "prompt_cache_tokens": 0,
+        "met_chat_target": true
+      },
+      {
+        "prompt_sha256": "16f9f037cff72b13277943e7692e3b37360d3420be5ac169c8ad4e61fb88dae8",
+        "ttft_s": 0.24520506800035946,
+        "first_token_id_s": 0.24520506800035946,
+        "stream_token_sha256": "81bd241c3e64cb254a822529d95f07bd39e65b740527f9c97c777146971a10f1",
+        "stream_text_sha256": "2f4f66fea3ff9549679708c2368ed7b81b2808adc7224ca745b325705eaaf507",
+        "token_ids_observed": 40,
+        "token_ids_at_first_text": 1,
+        "later_ids": 39,
+        "decode_32_s": 0.8314157559943851,
+        "decode_tps": 38.488565761816176,
+        "complete_stream": true,
+        "truncated": false,
+        "server_timings": {
+          "cache_n": 0,
+          "prompt_n": 25,
+          "prompt_ms": 240.359,
+          "prompt_per_token_ms": 9.61436,
+          "prompt_per_second": 104.01108342104935,
+          "predicted_n": 40,
+          "predicted_ms": 1004.272,
+          "predicted_per_token_ms": 25.750564102564105,
+          "predicted_per_second": 38.83410072171682
+        },
+        "prompt_cache_tokens": 0,
+        "met_chat_target": true
+      }
+    ],
+    "linux_resource_receipt": {
+      "status": "sampled",
+      "sampling_period_floor_s": 1.0,
+      "phases": {
+        "load_and_warmup": {
+          "group_samples": 1,
+          "max_group_members": 1,
+          "peak_group_pss_sampled_kib": 689,
+          "peak_group_rss_sampled_kib": 872,
+          "sampled_process_counter_deltas": {},
+          "comparable_counter_intervals": {}
+        },
+        "measured_prompts": {
+          "group_samples": 4,
+          "max_group_members": 1,
+          "peak_group_pss_sampled_kib": 1139214,
+          "peak_group_rss_sampled_kib": 1140964,
+          "sampled_process_counter_deltas": {
+            "read_bytes": 0,
+            "write_bytes": 0,
+            "major_faults": 0
+          },
+          "comparable_counter_intervals": {
+            "read_bytes": 3,
+            "write_bytes": 3,
+            "major_faults": 3
+          }
+        }
+      },
+      "scope": "Linux private process group only. Sampled host footprint, not a hard cap. RSS double counts shared pages. PSS excludes device VRAM and file cache not mapped into these processes. Counter deltas omit unsampled intervals."
+    }
+  },
+  "row_receipt": {
+    "batches": 0,
+    "response_body_bytes": 0
+  },
+  "pairs": [
+    {
+      "prompt_sha256": "2b6ddfa80feed085f3f055a2e36c570bad6cb8b79c833b2bf7f4dc26c234f9b9",
+      "same_input_tokens": true,
+      "both_complete_and_long": true,
+      "exact_output": true,
+      "remote_speed_pass": true
+    },
+    {
+      "prompt_sha256": "752b571d23c2eb03c76c779b7881cb7e39cbb169be37ea741a98017f63340297",
+      "same_input_tokens": true,
+      "both_complete_and_long": true,
+      "exact_output": true,
+      "remote_speed_pass": true
+    },
+    {
+      "prompt_sha256": "16f9f037cff72b13277943e7692e3b37360d3420be5ac169c8ad4e61fb88dae8",
+      "same_input_tokens": true,
+      "both_complete_and_long": true,
+      "exact_output": true,
+      "remote_speed_pass": true
+    }
+  ],
+  "same_greedy_output": true,
+  "remote_rows_observed": false,
+  "meets_full_qwen_target": false,
+  "passed_timing_and_parity_with_sampling": false
+}
