@@ -1,0 +1,145 @@
+"""Experimental persistent llama-server: core local, only PLE lookups remote."""
+import argparse
+import ctypes as C
+import hashlib
+import os
+from pathlib import Path
+import socket
+import struct
+import subprocess
+import tempfile
+import time
+
+from layout import parse
+from ple_rows import MAX_ROWS, PLEClient, install_rows, pinned_table
+from run_flash import memfd
+from run_sparse_qwen import emit, receive
+
+MODEL = 'Qwen3.8-Flash-Next-GSQ-RCO-'
+CORES = {
+    'Q2_0': (37623740192, '69820c02ec7d0b45ef2ebb19d6620299db749fe2aded7f39f93c6b88b199b720'),
+    'IQ3_S': (54817524224, '4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3'),
+}
+
+
+def check_core(path, quant, verify):
+    size, digest = CORES[quant]
+    if path.stat().st_size != size:
+        raise ValueError(f'Expected pinned {quant} core shard of {size} bytes.')
+    with path.open('rb') as f:
+        meta, _, _ = parse(f.read(16 * 1024**2))
+        if meta.get('general.architecture') != 'qwen4exp' or meta.get('split.no') != 0 or meta.get('split.count') != 2:
+            raise ValueError('Wrong core GGUF architecture or split.')
+        if verify:
+            f.seek(0)
+            h = hashlib.sha256()
+            while chunk := f.read(4 * 1024**2):
+                h.update(chunk)
+            if h.hexdigest() != digest:
+                raise ValueError('Wrong pinned core GGUF checksum.')
+
+
+def supply(control, fd, table, client, max_allocated):
+    seen = set()
+    while (header := receive(control, 4)) is not None:
+        n, = struct.unpack('<I', header)
+        if not 1 <= n <= MAX_ROWS:
+            raise ValueError('Bad PLE control count')
+        record = receive(control, n * 4)
+        if record is None:
+            raise EOFError('Truncated PLE control record')
+        ids = struct.unpack(f'<{n}I', record)
+        if max(ids) >= table.rows:
+            raise ValueError('Bad PLE row index')
+        t = time.monotonic()
+        count = install_rows(fd, table, seen, ids, client)
+        allocated = os.fstat(fd).st_blocks * 512
+        if allocated > max_allocated:
+            raise MemoryError(f'PLE backing pages reached the {max_allocated}-byte cap; restart the server to clear them.')
+        control.sendall(b'Y')
+        emit('ple_batch', requested=n, rows=count, data_bytes=count * table.stride,
+             allocated_bytes=allocated, supply_ms=round((time.monotonic()-t)*1000, 3))
+
+
+def run(a):
+    backend, hook, core = (p.resolve(strict=True) for p in (a.backend, a.hook, a.core))
+    check_core(core, a.quant, a.verify_core)
+    if len(Path('/proc/swaps').read_text().splitlines()) != 1:
+        raise RuntimeError('Active swap risks writing PLE rows to disk.')
+    # Fail before serving if this build cannot interpose the prefetch symbol.
+    library = C.CDLL(str(backend.parent / 'libllama.so'))
+    getattr(library, '_Z19llama_prefetch_rowsPK11ggml_tensorPKim')
+    table = pinned_table()
+    with PLEClient(a.ple_row_url, table, os.environ.get('IW_PLE_TOKEN')) as client:
+        header = client.header()
+        fd = memfd('iw-ple-only', table.size)
+        try:
+            if os.pwrite(fd, header, 0) != table.start:
+                raise IOError('Short PLE header write.')
+            with tempfile.TemporaryDirectory(prefix='ple-only-', dir=a.work_dir) as tmp:
+                base = Path(tmp)
+                model = base / f'{MODEL}{a.quant}-00001-of-00002.gguf'
+                second = base / f'{MODEL}{a.quant}-00002-of-00002.gguf'
+                model.symlink_to(core)
+                second.symlink_to(f'/proc/self/fd/{fd}')
+                parent, child = socket.socketpair()
+                with parent, child:
+                    env = dict(os.environ, IW_PLE_MODEL_FD=str(fd),
+                               IW_PLE_CONTROL_FD=str(child.fileno()), LD_PRELOAD=str(hook),
+                               LD_LIBRARY_PATH=str(backend.parent) + (':' + os.environ['LD_LIBRARY_PATH']
+                                                if os.environ.get('LD_LIBRARY_PATH') else ''))
+                    for key in ('IW_PLE_TOKEN', 'IW_SPARSE_MODEL_FD', 'IW_SPARSE_CONTROL_FD'):
+                        env.pop(key, None)
+                    cmd = [str(backend), '-m', str(model), '--alias', f'qwen3.8-fn-{a.quant.lower()}-ple',
+                           '--host', '127.0.0.1', '--port', str(a.port), '-c', str(a.context),
+                           '-np', '1', '-ngl', a.gpu_layers, '--n-cpu-moe', str(a.cpu_moe_layers), '-t', str(a.threads),
+                           '-b', '64', '-ub', '32', '--lazy-mode', 'on', '--fit', 'off',
+                           '--no-repack', '--no-warmup', '--cache-ram', '0', '--load-mode', 'mmap']
+                    with subprocess.Popen(cmd, env=env, pass_fds=(fd, child.fileno())) as proc:
+                        child.close()
+                        try:
+                            supply(parent, fd, table, client, a.ple_cache_mib * 1024**2)
+                            code = proc.wait(timeout=15)
+                            if code:
+                                raise RuntimeError(f'llama-server exited with code {code}.')
+                        finally:
+                            if proc.poll() is None:
+                                proc.terminate()
+                                try:
+                                    proc.wait(timeout=5)
+                                except subprocess.TimeoutExpired:
+                                    proc.kill()
+                                    proc.wait()
+                            emit('ple_http', **client.stats)
+        finally:
+            os.close(fd)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--backend', required=True, type=Path, help='Pinned llama-server b13046, with shared libs')
+    p.add_argument('--hook', required=True, type=Path, help='Compiled flash177 qwen_expert_pager.so')
+    p.add_argument('--core', required=True, type=Path, help='Local first shard ONLY')
+    p.add_argument('--quant', choices=CORES, required=True)
+    p.add_argument('--ple-row-url', required=True)
+    p.add_argument('--work-dir', type=Path, required=True, help='Existing scratch directory for symlinks (no PLE weights)')
+    p.add_argument('--verify-core', action='store_true', help='Check full SHA-256 before starting')
+    p.add_argument('--context', type=int, default=2048)
+    p.add_argument('--gpu-layers', default='0', help='Layer count, or all')
+    p.add_argument('--cpu-moe-layers', type=int, default=0)
+    p.add_argument('--threads', type=int, default=4)
+    p.add_argument('--port', type=int, default=8080)
+    p.add_argument('--ple-cache-mib', type=int, default=192)
+    a = p.parse_args()
+    if not (256 <= a.context <= 8192 and (a.gpu_layers=='all' or a.gpu_layers in {str(n) for n in range(49)})
+            and 0 <= a.cpu_moe_layers <= 48 and 1 <= a.threads <= 128
+            and 1 <= a.port <= 65535 and 8 <= a.ple_cache_mib <= 1024):
+        p.error('Invalid context, GPU layers, thread count, port, or cache budget.')
+    try:
+        run(a)
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == '__main__':
+    main()

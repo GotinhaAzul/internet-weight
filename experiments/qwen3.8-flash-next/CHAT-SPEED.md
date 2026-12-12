@@ -1,0 +1,175 @@
+# Flash-Next at chat speed: stream the table, not the experts
+
+**Status: an exact row transport and runnable prototype, not a chat-speed result.**
+The original 6 GB/no-weight-files-on-disk experiment is unchanged by default.
+This alternative keeps the first shard on the inference machine. It needs
+more memory, and the documented configuration keeps that first shard on disk.
+The remote machine provides table bytes, not inference.
+
+## What the old path must move
+
+The pinned IQ3_S GGUF's three expert tensors per layer sum to **982.272 MB
+per one-position decode** across 48 layers and top-10 routing. With a 180 MB
+expert cache, at least **802.272 MB of the active weights** are missing even
+if every resident byte belongs to the current route. At 1 Gbit/s, 5 tok/s
+leaves 25 MB/token before latency, compute, or protocol overhead. A direct
+pager needs at least **32.1 Gbit/s** for this optimistic one-position bound.
+It would need at least **33 accepted positions per verifier pass** for a
+speculative batch to close that gap on 1 Gbit/s even if every position reused
+the exact same experts. These are conditional lower bounds, not an
+impossibility proof for every inference algorithm or storage scheme.
+
+Using the committed original trace, four prefill positions in most layers and
+one in the last layer reached 1,359 unique layer/expert pairs. Their payload
+is **2.765 GB**, vs **2.849 GB** in HTTP bodies for experts (adjacent range
+over-fetch). This is prefill, **not** measured sustained decode. Even with
+the fixed shard already loaded and perfectly chosen cache contents, this
+particular prefill needs at least **20.7 s** on 1 Gbit/s with a 180 MB cache.
+The actual cold first token was 269.701 s. The staged 4.525 GB fixed bytes
+alone need at least 36.2 s on that link. Keeping a model process warm and
+using a new prompt is not the same as measuring cold boot.
+
+Reproduce from committed artifacts without downloading weights:
+
+```sh
+cd experiments/qwen3.8-flash-next
+python3 flash177/decode_budget.py --gbps 1 --cache-mb 180 --rtt-ms 20
+```
+
+### Fresh IQ3_S baseline: three actual tokens
+
+On the CPU cloud VM (Linux, four inference threads, no swap and 6 GB
+sampled memory guard), a new prompt `1,2,3,` produced `4,5` in three visible
+chunks. The first arrived at **317.871 s** after launch; the two following
+gaps were **82.807 s** and **85.136 s**. Peak estimated
+memory was **5.352 GB**. This was the
+original expert-and-PLE CDN path, with no weight files on disk. Both
+single-position decode passes used 480 layer/expert pairs; the byte-LRU
+replay found **zero hits** in both. The passes pulled **989.594 MB** and **992.102 MB** of HTTP
+expert payload (982.272 MB useful). The two intervals are **not** a
+sustained benchmark. They show the limit is still there past the first token.
+
+[Timed events](evidence/iq3-s-three-tokens.jsonl)
+· [Native router log](evidence/iq3-s-three-tokens-backend.log)
+· [Budget replay of this trace](evidence/iq3-s-three-tokens-budget.json).
+
+Moving just the expert math to a server would shrink byte volume, but not the
+48 data-dependent barriers if attention and routing stay local: even 20 ms
+RTT would cost 960 ms per output position before any math. Moving contiguous
+layers with their state to a remote inference server is a separate design.
+
+## The pivot
+
+The **28.800 GB PLE table is a lookup-only second shard**, identical across
+the pinned Q2_0 and IQ3_S variants. Qwen's text path derives up to 16 row IDs
+per position from tokens and recent token history before running the graph.
+Each row is 90 bytes. Retain the local core, including all experts. Send
+only the missing row IDs in **one request per prefetch batch**. For one
+text position before cache hits, this is up to 64 bytes of IDs and 1,440
+bytes of weights, plus HTTP overhead. No approximation in the row path.
+Model numerics still depend on the selected quant and inference backend.
+
+**Measured on the transport, not the model:** 16 real rows:
+1,440 bytes returned in one POST, byte-for-byte equal to the pinned public
+shard. Over 60 warm posts to a sample-only loopback server, median 0.441 ms,
+p95 0.534 ms. The server had those sampled rows already; these numbers are
+not WAN latency, random reads from a full remote SSD, or inference speed.
+The stock launcher's earlier PLE request(s) were direct CDN ranges.
+Simply putting a proxy in front of the same 16 range GETs will not solve
+their delay. See [transport evidence](evidence/ple-row-transport.json).
+
+A host serving actual traffic should keep the verified table locally,
+ideally warm. Do not expose it publicly. The client does not send a raw
+prompt, but row IDs are deterministic functions of the prompt and generated
+tokens. Treat them as sensitive; use a server you trust, an SSH tunnel, or
+an authenticated HTTPS reverse proxy. The server does not log the IDs.
+Integrity depends on the trusted server verifying the complete source SHA-256
+and keeping that file immutable while it serves. TLS protects the transit,
+not against the table operator. The client checks the table identity,
+header SHA-256 and body length; the trusted server returns rows in request order.
+
+### Which hardware is plausible?
+
+- **IQ3_S exact original variant:** 54.818 GB core. That already exceeds
+  32 GiB + 16 GiB of nominal memory even before workspace, KV cache, and OS.
+  Additional memory or an SSD-backed core with paging could work functionally,
+  but paging bandwidth/latency may still miss the chat target.
+- **Q2_0 (different quant of the same model):** 37.624 GB core. Candidate
+  for 32 GiB RAM + 16 GiB VRAM, not for 6 GB. A placement sketch for
+  `--gpu-layers all --cpu-moe-layers 36` is about 24 GiB host model weights
+  and 11.1 GiB VRAM weights before runtime buffers. Memory is not one pool,
+  and this is a file-size estimate, not a verified GPU placement. The CPU
+  experts alone would read about 498 MB/token or 2.49 GB/s at 5 tok/s:
+  compute, CPU/GPU transfers, startup and prefill still need measurement.
+- **Time budget:** a blocking row fetch and local compute must total
+  no more than 200 ms per output token. A baseline at 8 tok/s leaves about
+  75 ms for the remote operation; at 6 tok/s, about 33 ms. Report p95 as
+  well as the average. Cold start and warm-process TTFT are separate.
+
+## Test the prototype
+
+Check `cat /proc/swaps` before downloading: Linux swap, including zram, is rejected. Use shared-library [llama.cpp b13046](https://github.com/ggml-org/llama.cpp/releases/tag/b13046)
+matching your CPU/GPU backend, and the [pinned ISTA shards](https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/tree/ed59f92082b1e93c0e96d60a8b11aab089b52f09).
+The full local-core/GPU run is **not verified** on the available CPU VM.
+The GPU configuration below is a proposed starting point, not a claim it fits.
+
+1. On your trusted table host, store the second shard. Start the row service
+   on loopback. It verifies the full file before listening (one 28.8 GB
+   sequential read, before benchmark time). Forward port 8766 to the
+   inference machine through a private tunnel, e.g. SSH local forwarding.
+   Set `IW_PLE_TOKEN` on both ends if adding bearer auth; do not pass secrets
+   in command arguments. No server-side GPU required.
+
+   ```sh
+   python3 flash177/ple_rows.py --table /path/to/00002-of-00002.gguf --port 8766
+   ```
+
+2. On the inference host, store only the **first** shard. Verify the
+   revision/hash, start the service, and wait for llama-server readiness
+   before measuring warm-process latency.
+
+   ```sh
+   python3 -m pip install -r requirements.txt
+   cc -O2 -Wall -shared -fPIC -Iheaders flash177/qwen_expert_pager.c -ldl -o flashpager.so
+   mkdir -p .tmp
+   python3 flash177/run_ple_only.py --backend /path/to/llama-server --hook ./flashpager.so \
+     --core /path/to/Q2_0-00001-of-00002.gguf --quant Q2_0 --verify-core \
+     --ple-row-url http://127.0.0.1:8766 --work-dir .tmp --context 2048 \
+     --gpu-layers all --cpu-moe-layers 36
+   ```
+
+   The hook writes the verified header and requested PLE rows into a sparse
+   RAM-backed mapping. No second shard is saved on the client. Physical
+   allocation is page-granular, not 90 bytes per row. The sample cache has
+   a cap and aborts instead of decoding over missing data. It does not evict
+   rows while the graph may still read them. The default cap is suitable
+   for short tests; restart between larger runs as needed. Log cold load
+   separately; do not run in parallel with the baseline when comparing.
+
+3. Run the strict chat-speed gate on three distinct prompts, first with
+   direct local mmap of **both** shards, then with the new prototype.
+   Verify the same quant and greedy output hashes on the same prompts as a quality
+   check. The probe measures raw llama-server completion, not a chat UI
+   or a specific chat template; include the actual template when moving
+   from the controlled test to product measurements.
+
+   ```sh
+   python3 flash177/chat_probe.py --base http://127.0.0.1:8080
+   ```
+
+   It disables prefix reuse and reports client time to the first visible
+   text and the first 32 streamed token IDs after that text. It does not
+   assume one SSE event equals one token or count aggregate final IDs.
+   Each run must have complete output, TTFT ≤2 s and ≥5 tok/s over those
+   32 following tokens. Runs that produce too little text do not pass.
+
+Transport, native preload fixture and benchmark gate checks:
+
+```sh
+python3 flash177/test_ple_flow.py
+python3 flash177/bench_ple_row_transport.py  # real sampled CDN rows, not the whole checkpoint
+```
+
+Sources: [pinned Q2_0 allocation](https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF/blob/ed59f92082b1e93c0e96d60a8b11aab089b52f09/tensor-allocation/Qwen3.8-Flash-Next-GSQ-RCO-Q2_0-00001-of-00002.rco-allocation.txt)
+· [pinned PLE graph and lookup](https://github.com/ggml-org/llama.cpp/blob/b13046/src/models/qwen4exp.cpp#L1315-L1445)
+· [Engram lookup prior art](https://arxiv.org/abs/2601.07372).

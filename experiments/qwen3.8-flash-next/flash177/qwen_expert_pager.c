@@ -68,5 +68,24 @@ static bool eval(struct ggml_tensor*t,bool ask,void *ud){(void)ud;
  if(ask&&t->op==GGML_OP_MUL_MAT_ID&&strstr(w,"_exps.weight")){if(sscanf(w,"blk.%d.",&il)!=1||il<0||il>=48||!ready[il])fail("missing router callback before expert matmul");if(strstr(w,"ffn_down_exps.weight"))ready[il]=0;}
  return !ask;
 }
-void ggml_backend_sched_set_eval_callback(ggml_backend_sched_t s,ggml_backend_sched_eval_callback cb,void *d){static void(*f)(ggml_backend_sched_t,ggml_backend_sched_eval_callback,void*);if(!f)f=dlsym(RTLD_NEXT,"ggml_backend_sched_set_eval_callback");if(!f)fail("missing scheduler");const char*x=getenv("IW_SPARSE_CONTROL_FD");if(!x){f(s,cb,d);return;}if(cb)fail("another callback exists");sock=atoi(x);f(s,eval,0);}
+/* Local core needs no expert callbacks, but must never compute over a hole
+   in the PLE memfd if a future loader stops prefetching the table. */
+static bool ple_eval(struct ggml_tensor *t, bool ask, void *ud){
+ (void)ud;
+ if(ask&&t->op==GGML_OP_GET_ROWS&&t->src[0]&&!strcmp(ggml_get_name(t->src[0]),"per_layer_token_embd.weight")){
+  if(!ple_ready)fail("PLE gather without remote row supply");
+  ple_ready=0;
+ }
+ return !ask;
+}
+void ggml_backend_sched_set_eval_callback(ggml_backend_sched_t s,ggml_backend_sched_eval_callback cb,void *d){
+ static void(*f)(ggml_backend_sched_t,ggml_backend_sched_eval_callback,void*);
+ if(!f)f=dlsym(RTLD_NEXT,"ggml_backend_sched_set_eval_callback");
+ if(!f)fail("missing scheduler");
+ const char*x=getenv("IW_SPARSE_CONTROL_FD");
+ if(!x&&!getenv("IW_PLE_CONTROL_FD")){f(s,cb,d);return;}
+ if(cb)fail("another callback exists");
+ if(x){sock=atoi(x);f(s,eval,0);}
+ else f(s,ple_eval,0);
+}
 
