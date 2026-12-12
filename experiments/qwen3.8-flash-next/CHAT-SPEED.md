@@ -95,12 +95,28 @@ header SHA-256 and body length; the trusted server returns rows in request order
   Additional memory or an SSD-backed core with paging could work functionally,
   but paging bandwidth/latency may still miss the chat target.
 - **Q2_0 (different quant of the same model):** 37.624 GB core. Candidate
-  for 32 GiB RAM + 16 GiB VRAM, not for 6 GB. A placement sketch for
-  `--gpu-layers all --cpu-moe-layers 36` is about 24 GiB host model weights
-  and 11.1 GiB VRAM weights before runtime buffers. Memory is not one pool,
-  and this is a file-size estimate, not a verified GPU placement. The CPU
-  experts alone would read about 498 MB/token or 2.49 GB/s at 5 tok/s:
-  compute, CPU/GPU transfers, startup and prefill still need measurement.
+  for 32 GiB RAM + 16 GiB VRAM, not for 6 GB. A header audit counted
+  1,223 tensors (37,612,715,520 bytes) using pinned ggml quant row sizes.
+  With `--gpu-layers all --cpu-moe-layers 36`, the expected assignment is
+  23.98 GiB host and 11.04 GiB CUDA, leaving nominal headroom of 8.02 and
+  4.96 GiB respectively before runtime allocations. With 34 CPU expert
+  layers, the respective tensor sizes are 22.67/12.36 GiB and the active
+  CPU expert payload drops from 498 to 470 MB per position. Start with 36
+  for GPU headroom, then compare 34 once the actual allocation is measured.
+  At 5 tok/s the CPU expert payload alone is about 2.49 GB/s in the first
+  plan. That's compressed selected weight size, not measured DRAM traffic.
+
+  These estimates follow the pinned [CPU-expert override](https://github.com/ggml-org/llama.cpp/blob/b13046/common/common.h#L1296-L1318)
+  and [single-GPU layer placement](https://github.com/ggml-org/llama.cpp/blob/b13046/src/llama-model.cpp#L1958-L1984).
+  The [CUDA source](https://github.com/ggml-org/llama.cpp/blob/b13046/ggml/src/ggml-cuda/ggml-cuda.cu#L4246-L4320)
+  lists Q2_0 for matrix multiply including routed experts, but this does
+  not establish which kernel will be used on a particular GPU. Packed
+  buffers, GPU copies in host page cache, fallback ops, KV/recurrent
+  state, context, the PLE window, work buffers and OS usage are not in
+  these totals. The Q2_0 core must still be stored locally. No GPU run
+  or speed is implied. See [all audited placements](evidence/q2-placement-audit.json);
+  `python3 flash177/audit_q2_placement.py --libggml-base /path/to/libggml-base.so`
+  reproduces the header audit with two verified 8 MiB range requests.
 - **Time budget:** a blocking row fetch and local compute must total
   no more than 200 ms per output token. A baseline at 8 tok/s leaves about
   75 ms for the remote operation; at 6 tok/s, about 33 ms. Report p95 as

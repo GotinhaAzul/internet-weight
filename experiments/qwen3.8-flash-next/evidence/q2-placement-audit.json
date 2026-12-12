@@ -1,0 +1,484 @@
+{
+  "scope": "Verified GGUF prefix plus pinned GGML row sizes. Estimates only, one CUDA GPU, -ngl all, no expert GPU cache.",
+  "checkpoint_prefix_bytes_fetched": 16777216,
+  "gguf_header_aligned_bytes": 11024672,
+  "gguf_header_sha256": "bf118cd5acbabeae0459b52a6b8cb94cc00acbf89b39fb72b337975331abefb9",
+  "checkpoint_lfs_sha256_not_locally_verified": "69820c02ec7d0b45ef2ebb19d6620299db749fe2aded7f39f93c6b88b199b720",
+  "core_shard_bytes": 37623740192,
+  "core_tensor_bytes": 37612715520,
+  "non_tensor_file_bytes": 11024672,
+  "num_core_tensors": 1223,
+  "core_tensor_bytes_by_storage_type": {
+    "q5_K": 520622080,
+    "bf16": 1475461120,
+    "f32": 10063360,
+    "q3_K": 772428800,
+    "q4_K": 232243200,
+    "iq4_xs": 437811200,
+    "q2_0": 34047037440,
+    "q5_0": 7884800,
+    "f16": 81920,
+    "q4_0": 14745600,
+    "q6_K": 84403200,
+    "iq4_nl": 6451200,
+    "q8_0": 3481600
+  },
+  "all_expert_tensor_bytes": 33973862400,
+  "cpu_embedding_tensor_bytes": 273152000,
+  "cpu_expert_layer_bytes": {
+    "0": 707788800,
+    "1": 707788800,
+    "2": 707788800,
+    "3": 707788800,
+    "4": 707788800,
+    "5": 707788800,
+    "6": 707788800,
+    "7": 707788800,
+    "8": 707788800,
+    "9": 707788800,
+    "10": 707788800,
+    "11": 707788800,
+    "12": 707788800,
+    "13": 707788800,
+    "14": 707788800,
+    "15": 707788800,
+    "16": 707788800,
+    "17": 707788800,
+    "18": 707788800,
+    "19": 707788800,
+    "20": 707788800,
+    "21": 707788800,
+    "22": 707788800,
+    "23": 707788800,
+    "24": 707788800,
+    "25": 707788800,
+    "26": 707788800,
+    "27": 707788800,
+    "28": 707788800,
+    "29": 707788800,
+    "30": 707788800,
+    "31": 707788800,
+    "32": 707788800,
+    "33": 707788800,
+    "34": 707788800,
+    "35": 707788800,
+    "36": 707788800,
+    "37": 707788800,
+    "38": 707788800,
+    "39": 707788800,
+    "40": 707788800,
+    "41": 707788800,
+    "42": 707788800,
+    "43": 707788800,
+    "44": 707788800,
+    "45": 707788800,
+    "46": 707788800,
+    "47": 707788800
+  },
+  "static_candidate_cpu_moe_range_with_3gib_reserve_each": [
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43
+  ],
+  "plans": [
+    {
+      "cpu_moe_layers": 0,
+      "cpu_raw_tensor_bytes": 273152000,
+      "cuda_raw_tensor_bytes": 37339563520,
+      "nominal_host_remaining_gib": 31.7456,
+      "nominal_vram_remaining_gib": -18.7752,
+      "cpu_expert_selected_payload_bytes_per_position": 0
+    },
+    {
+      "cpu_moe_layers": 1,
+      "cpu_raw_tensor_bytes": 980940800,
+      "cuda_raw_tensor_bytes": 36631774720,
+      "nominal_host_remaining_gib": 31.0864,
+      "nominal_vram_remaining_gib": -18.116,
+      "cpu_expert_selected_payload_bytes_per_position": 13824000
+    },
+    {
+      "cpu_moe_layers": 2,
+      "cpu_raw_tensor_bytes": 1688729600,
+      "cuda_raw_tensor_bytes": 35923985920,
+      "nominal_host_remaining_gib": 30.4272,
+      "nominal_vram_remaining_gib": -17.4568,
+      "cpu_expert_selected_payload_bytes_per_position": 27648000
+    },
+    {
+      "cpu_moe_layers": 3,
+      "cpu_raw_tensor_bytes": 2396518400,
+      "cuda_raw_tensor_bytes": 35216197120,
+      "nominal_host_remaining_gib": 29.7681,
+      "nominal_vram_remaining_gib": -16.7976,
+      "cpu_expert_selected_payload_bytes_per_position": 41472000
+    },
+    {
+      "cpu_moe_layers": 4,
+      "cpu_raw_tensor_bytes": 3104307200,
+      "cuda_raw_tensor_bytes": 34508408320,
+      "nominal_host_remaining_gib": 29.1089,
+      "nominal_vram_remaining_gib": -16.1385,
+      "cpu_expert_selected_payload_bytes_per_position": 55296000
+    },
+    {
+      "cpu_moe_layers": 5,
+      "cpu_raw_tensor_bytes": 3812096000,
+      "cuda_raw_tensor_bytes": 33800619520,
+      "nominal_host_remaining_gib": 28.4497,
+      "nominal_vram_remaining_gib": -15.4793,
+      "cpu_expert_selected_payload_bytes_per_position": 69120000
+    },
+    {
+      "cpu_moe_layers": 6,
+      "cpu_raw_tensor_bytes": 4519884800,
+      "cuda_raw_tensor_bytes": 33092830720,
+      "nominal_host_remaining_gib": 27.7905,
+      "nominal_vram_remaining_gib": -14.8201,
+      "cpu_expert_selected_payload_bytes_per_position": 82944000
+    },
+    {
+      "cpu_moe_layers": 7,
+      "cpu_raw_tensor_bytes": 5227673600,
+      "cuda_raw_tensor_bytes": 32385041920,
+      "nominal_host_remaining_gib": 27.1313,
+      "nominal_vram_remaining_gib": -14.1609,
+      "cpu_expert_selected_payload_bytes_per_position": 96768000
+    },
+    {
+      "cpu_moe_layers": 8,
+      "cpu_raw_tensor_bytes": 5935462400,
+      "cuda_raw_tensor_bytes": 31677253120,
+      "nominal_host_remaining_gib": 26.4722,
+      "nominal_vram_remaining_gib": -13.5017,
+      "cpu_expert_selected_payload_bytes_per_position": 110592000
+    },
+    {
+      "cpu_moe_layers": 9,
+      "cpu_raw_tensor_bytes": 6643251200,
+      "cuda_raw_tensor_bytes": 30969464320,
+      "nominal_host_remaining_gib": 25.813,
+      "nominal_vram_remaining_gib": -12.8426,
+      "cpu_expert_selected_payload_bytes_per_position": 124416000
+    },
+    {
+      "cpu_moe_layers": 10,
+      "cpu_raw_tensor_bytes": 7351040000,
+      "cuda_raw_tensor_bytes": 30261675520,
+      "nominal_host_remaining_gib": 25.1538,
+      "nominal_vram_remaining_gib": -12.1834,
+      "cpu_expert_selected_payload_bytes_per_position": 138240000
+    },
+    {
+      "cpu_moe_layers": 11,
+      "cpu_raw_tensor_bytes": 8058828800,
+      "cuda_raw_tensor_bytes": 29553886720,
+      "nominal_host_remaining_gib": 24.4946,
+      "nominal_vram_remaining_gib": -11.5242,
+      "cpu_expert_selected_payload_bytes_per_position": 152064000
+    },
+    {
+      "cpu_moe_layers": 12,
+      "cpu_raw_tensor_bytes": 8766617600,
+      "cuda_raw_tensor_bytes": 28846097920,
+      "nominal_host_remaining_gib": 23.8355,
+      "nominal_vram_remaining_gib": -10.865,
+      "cpu_expert_selected_payload_bytes_per_position": 165888000
+    },
+    {
+      "cpu_moe_layers": 13,
+      "cpu_raw_tensor_bytes": 9474406400,
+      "cuda_raw_tensor_bytes": 28138309120,
+      "nominal_host_remaining_gib": 23.1763,
+      "nominal_vram_remaining_gib": -10.2058,
+      "cpu_expert_selected_payload_bytes_per_position": 179712000
+    },
+    {
+      "cpu_moe_layers": 14,
+      "cpu_raw_tensor_bytes": 10182195200,
+      "cuda_raw_tensor_bytes": 27430520320,
+      "nominal_host_remaining_gib": 22.5171,
+      "nominal_vram_remaining_gib": -9.5467,
+      "cpu_expert_selected_payload_bytes_per_position": 193536000
+    },
+    {
+      "cpu_moe_layers": 15,
+      "cpu_raw_tensor_bytes": 10889984000,
+      "cuda_raw_tensor_bytes": 26722731520,
+      "nominal_host_remaining_gib": 21.8579,
+      "nominal_vram_remaining_gib": -8.8875,
+      "cpu_expert_selected_payload_bytes_per_position": 207360000
+    },
+    {
+      "cpu_moe_layers": 16,
+      "cpu_raw_tensor_bytes": 11597772800,
+      "cuda_raw_tensor_bytes": 26014942720,
+      "nominal_host_remaining_gib": 21.1987,
+      "nominal_vram_remaining_gib": -8.2283,
+      "cpu_expert_selected_payload_bytes_per_position": 221184000
+    },
+    {
+      "cpu_moe_layers": 17,
+      "cpu_raw_tensor_bytes": 12305561600,
+      "cuda_raw_tensor_bytes": 25307153920,
+      "nominal_host_remaining_gib": 20.5396,
+      "nominal_vram_remaining_gib": -7.5691,
+      "cpu_expert_selected_payload_bytes_per_position": 235008000
+    },
+    {
+      "cpu_moe_layers": 18,
+      "cpu_raw_tensor_bytes": 13013350400,
+      "cuda_raw_tensor_bytes": 24599365120,
+      "nominal_host_remaining_gib": 19.8804,
+      "nominal_vram_remaining_gib": -6.9099,
+      "cpu_expert_selected_payload_bytes_per_position": 248832000
+    },
+    {
+      "cpu_moe_layers": 19,
+      "cpu_raw_tensor_bytes": 13721139200,
+      "cuda_raw_tensor_bytes": 23891576320,
+      "nominal_host_remaining_gib": 19.2212,
+      "nominal_vram_remaining_gib": -6.2508,
+      "cpu_expert_selected_payload_bytes_per_position": 262656000
+    },
+    {
+      "cpu_moe_layers": 20,
+      "cpu_raw_tensor_bytes": 14428928000,
+      "cuda_raw_tensor_bytes": 23183787520,
+      "nominal_host_remaining_gib": 18.562,
+      "nominal_vram_remaining_gib": -5.5916,
+      "cpu_expert_selected_payload_bytes_per_position": 276480000
+    },
+    {
+      "cpu_moe_layers": 21,
+      "cpu_raw_tensor_bytes": 15136716800,
+      "cuda_raw_tensor_bytes": 22475998720,
+      "nominal_host_remaining_gib": 17.9028,
+      "nominal_vram_remaining_gib": -4.9324,
+      "cpu_expert_selected_payload_bytes_per_position": 290304000
+    },
+    {
+      "cpu_moe_layers": 22,
+      "cpu_raw_tensor_bytes": 15844505600,
+      "cuda_raw_tensor_bytes": 21768209920,
+      "nominal_host_remaining_gib": 17.2437,
+      "nominal_vram_remaining_gib": -4.2732,
+      "cpu_expert_selected_payload_bytes_per_position": 304128000
+    },
+    {
+      "cpu_moe_layers": 23,
+      "cpu_raw_tensor_bytes": 16552294400,
+      "cuda_raw_tensor_bytes": 21060421120,
+      "nominal_host_remaining_gib": 16.5845,
+      "nominal_vram_remaining_gib": -3.614,
+      "cpu_expert_selected_payload_bytes_per_position": 317952000
+    },
+    {
+      "cpu_moe_layers": 24,
+      "cpu_raw_tensor_bytes": 17260083200,
+      "cuda_raw_tensor_bytes": 20352632320,
+      "nominal_host_remaining_gib": 15.9253,
+      "nominal_vram_remaining_gib": -2.9549,
+      "cpu_expert_selected_payload_bytes_per_position": 331776000
+    },
+    {
+      "cpu_moe_layers": 25,
+      "cpu_raw_tensor_bytes": 17967872000,
+      "cuda_raw_tensor_bytes": 19644843520,
+      "nominal_host_remaining_gib": 15.2661,
+      "nominal_vram_remaining_gib": -2.2957,
+      "cpu_expert_selected_payload_bytes_per_position": 345600000
+    },
+    {
+      "cpu_moe_layers": 26,
+      "cpu_raw_tensor_bytes": 18675660800,
+      "cuda_raw_tensor_bytes": 18937054720,
+      "nominal_host_remaining_gib": 14.6069,
+      "nominal_vram_remaining_gib": -1.6365,
+      "cpu_expert_selected_payload_bytes_per_position": 359424000
+    },
+    {
+      "cpu_moe_layers": 27,
+      "cpu_raw_tensor_bytes": 19383449600,
+      "cuda_raw_tensor_bytes": 18229265920,
+      "nominal_host_remaining_gib": 13.9478,
+      "nominal_vram_remaining_gib": -0.9773,
+      "cpu_expert_selected_payload_bytes_per_position": 373248000
+    },
+    {
+      "cpu_moe_layers": 28,
+      "cpu_raw_tensor_bytes": 20091238400,
+      "cuda_raw_tensor_bytes": 17521477120,
+      "nominal_host_remaining_gib": 13.2886,
+      "nominal_vram_remaining_gib": -0.3181,
+      "cpu_expert_selected_payload_bytes_per_position": 387072000
+    },
+    {
+      "cpu_moe_layers": 29,
+      "cpu_raw_tensor_bytes": 20799027200,
+      "cuda_raw_tensor_bytes": 16813688320,
+      "nominal_host_remaining_gib": 12.6294,
+      "nominal_vram_remaining_gib": 0.341,
+      "cpu_expert_selected_payload_bytes_per_position": 400896000
+    },
+    {
+      "cpu_moe_layers": 30,
+      "cpu_raw_tensor_bytes": 21506816000,
+      "cuda_raw_tensor_bytes": 16105899520,
+      "nominal_host_remaining_gib": 11.9702,
+      "nominal_vram_remaining_gib": 1.0002,
+      "cpu_expert_selected_payload_bytes_per_position": 414720000
+    },
+    {
+      "cpu_moe_layers": 31,
+      "cpu_raw_tensor_bytes": 22214604800,
+      "cuda_raw_tensor_bytes": 15398110720,
+      "nominal_host_remaining_gib": 11.311,
+      "nominal_vram_remaining_gib": 1.6594,
+      "cpu_expert_selected_payload_bytes_per_position": 428544000
+    },
+    {
+      "cpu_moe_layers": 32,
+      "cpu_raw_tensor_bytes": 22922393600,
+      "cuda_raw_tensor_bytes": 14690321920,
+      "nominal_host_remaining_gib": 10.6519,
+      "nominal_vram_remaining_gib": 2.3186,
+      "cpu_expert_selected_payload_bytes_per_position": 442368000
+    },
+    {
+      "cpu_moe_layers": 33,
+      "cpu_raw_tensor_bytes": 23630182400,
+      "cuda_raw_tensor_bytes": 13982533120,
+      "nominal_host_remaining_gib": 9.9927,
+      "nominal_vram_remaining_gib": 2.9778,
+      "cpu_expert_selected_payload_bytes_per_position": 456192000
+    },
+    {
+      "cpu_moe_layers": 34,
+      "cpu_raw_tensor_bytes": 24337971200,
+      "cuda_raw_tensor_bytes": 13274744320,
+      "nominal_host_remaining_gib": 9.3335,
+      "nominal_vram_remaining_gib": 3.6369,
+      "cpu_expert_selected_payload_bytes_per_position": 470016000
+    },
+    {
+      "cpu_moe_layers": 35,
+      "cpu_raw_tensor_bytes": 25045760000,
+      "cuda_raw_tensor_bytes": 12566955520,
+      "nominal_host_remaining_gib": 8.6743,
+      "nominal_vram_remaining_gib": 4.2961,
+      "cpu_expert_selected_payload_bytes_per_position": 483840000
+    },
+    {
+      "cpu_moe_layers": 36,
+      "cpu_raw_tensor_bytes": 25753548800,
+      "cuda_raw_tensor_bytes": 11859166720,
+      "nominal_host_remaining_gib": 8.0151,
+      "nominal_vram_remaining_gib": 4.9553,
+      "cpu_expert_selected_payload_bytes_per_position": 497664000
+    },
+    {
+      "cpu_moe_layers": 37,
+      "cpu_raw_tensor_bytes": 26461337600,
+      "cuda_raw_tensor_bytes": 11151377920,
+      "nominal_host_remaining_gib": 7.356,
+      "nominal_vram_remaining_gib": 5.6145,
+      "cpu_expert_selected_payload_bytes_per_position": 511488000
+    },
+    {
+      "cpu_moe_layers": 38,
+      "cpu_raw_tensor_bytes": 27169126400,
+      "cuda_raw_tensor_bytes": 10443589120,
+      "nominal_host_remaining_gib": 6.6968,
+      "nominal_vram_remaining_gib": 6.2736,
+      "cpu_expert_selected_payload_bytes_per_position": 525312000
+    },
+    {
+      "cpu_moe_layers": 39,
+      "cpu_raw_tensor_bytes": 27876915200,
+      "cuda_raw_tensor_bytes": 9735800320,
+      "nominal_host_remaining_gib": 6.0376,
+      "nominal_vram_remaining_gib": 6.9328,
+      "cpu_expert_selected_payload_bytes_per_position": 539136000
+    },
+    {
+      "cpu_moe_layers": 40,
+      "cpu_raw_tensor_bytes": 28584704000,
+      "cuda_raw_tensor_bytes": 9028011520,
+      "nominal_host_remaining_gib": 5.3784,
+      "nominal_vram_remaining_gib": 7.592,
+      "cpu_expert_selected_payload_bytes_per_position": 552960000
+    },
+    {
+      "cpu_moe_layers": 41,
+      "cpu_raw_tensor_bytes": 29292492800,
+      "cuda_raw_tensor_bytes": 8320222720,
+      "nominal_host_remaining_gib": 4.7192,
+      "nominal_vram_remaining_gib": 8.2512,
+      "cpu_expert_selected_payload_bytes_per_position": 566784000
+    },
+    {
+      "cpu_moe_layers": 42,
+      "cpu_raw_tensor_bytes": 30000281600,
+      "cuda_raw_tensor_bytes": 7612433920,
+      "nominal_host_remaining_gib": 4.0601,
+      "nominal_vram_remaining_gib": 8.9104,
+      "cpu_expert_selected_payload_bytes_per_position": 580608000
+    },
+    {
+      "cpu_moe_layers": 43,
+      "cpu_raw_tensor_bytes": 30708070400,
+      "cuda_raw_tensor_bytes": 6904645120,
+      "nominal_host_remaining_gib": 3.4009,
+      "nominal_vram_remaining_gib": 9.5695,
+      "cpu_expert_selected_payload_bytes_per_position": 594432000
+    },
+    {
+      "cpu_moe_layers": 44,
+      "cpu_raw_tensor_bytes": 31415859200,
+      "cuda_raw_tensor_bytes": 6196856320,
+      "nominal_host_remaining_gib": 2.7417,
+      "nominal_vram_remaining_gib": 10.2287,
+      "cpu_expert_selected_payload_bytes_per_position": 608256000
+    },
+    {
+      "cpu_moe_layers": 45,
+      "cpu_raw_tensor_bytes": 32123648000,
+      "cuda_raw_tensor_bytes": 5489067520,
+      "nominal_host_remaining_gib": 2.0825,
+      "nominal_vram_remaining_gib": 10.8879,
+      "cpu_expert_selected_payload_bytes_per_position": 622080000
+    },
+    {
+      "cpu_moe_layers": 46,
+      "cpu_raw_tensor_bytes": 32831436800,
+      "cuda_raw_tensor_bytes": 4781278720,
+      "nominal_host_remaining_gib": 1.4233,
+      "nominal_vram_remaining_gib": 11.5471,
+      "cpu_expert_selected_payload_bytes_per_position": 635904000
+    },
+    {
+      "cpu_moe_layers": 47,
+      "cpu_raw_tensor_bytes": 33539225600,
+      "cuda_raw_tensor_bytes": 4073489920,
+      "nominal_host_remaining_gib": 0.7642,
+      "nominal_vram_remaining_gib": 12.2063,
+      "cpu_expert_selected_payload_bytes_per_position": 649728000
+    },
+    {
+      "cpu_moe_layers": 48,
+      "cpu_raw_tensor_bytes": 34247014400,
+      "cuda_raw_tensor_bytes": 3365701120,
+      "nominal_host_remaining_gib": 0.105,
+      "nominal_vram_remaining_gib": 12.8654,
+      "cpu_expert_selected_payload_bytes_per_position": 663552000
+    }
+  ]
+}
