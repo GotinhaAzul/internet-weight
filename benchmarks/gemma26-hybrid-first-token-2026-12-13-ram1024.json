@@ -1,0 +1,78 @@
+{
+  "experiment": "gemma26-q4-hybrid-local75-first-token-ram1024",
+  "date": "2026-12-13",
+  "checkpoint": "ggml-org/gemma-4-26B-A4B-it-GGUF",
+  "revision": "9cf8c8db0f83fb4582f15381f8fb1a7c1b0b9ca2",
+  "file": "gemma-4-26B-A4B-it-Q4_0.gguf",
+  "checkpoint_bytes": 14618145824,
+  "machine": {
+    "cpu": "AMD Ryzen 5 5500 (12 threads)",
+    "ram_gib": 31,
+    "gpu_offload": false,
+    "os": "Linux 7.2.15 (Arch/Omarchy)",
+    "python": "3.14.7",
+    "backend": "llama.cpp b13046 (90cbf22e9)",
+    "link_parallel_8_mib_s": 9.3
+  },
+  "command": "python3 iw.py recipe gemma-26b-q4-hybrid --local-75 --ram-staging --ram-mib 1024 --tokens 4 --prompt '1+1='",
+  "compare_to": "gemma26-hybrid-first-token-2026-12-13.json (same command, --ram-mib 512)",
+  "local_deviation": {
+    "file": "experiments/gemma26-hybrid/run.py",
+    "change": "prime_weights batch 8 -> 32; ThreadPoolExecutor max_workers 4 -> 32",
+    "integrity_changed": false
+  },
+  "staging": {
+    "mode": "ram-staging",
+    "ram_cache_bytes": 1073741824,
+    "fixed_staged_bytes": 1771779104,
+    "cache_cap_bytes": 10961614880,
+    "web_only_bytes": 3656530944,
+    "persistent_bytes": 10945790912,
+    "complete_file_present": false
+  },
+  "events": [
+    {"event": "local_ready", "unique_bytes": 10961614880, "web_only_bytes": 3656530944, "persistent_bytes": 10945790912},
+    {"event": "result", "seconds": 341.942, "first_text_from_backend_s": 251.696, "mode": "overlap",
+     "route_events": 240, "ready_ops": 208, "expert_staged_bytes": 6423183360,
+     "expert_wait_ns": 339828845758, "expert_ops": 480, "punched_bytes": 6408392704},
+    {"event": "io", "origin_requests": 6255, "origin_body_bytes": 11992953792,
+     "generation_origin_bytes": 1030385664,
+     "cache": {"disk_hits": 2789, "ram_hits": 21, "origin_reads": 5638, "origin_bytes": 10945790912,
+               "corrupt_blocks": 0, "disk_evictions": 0, "joined_reads": 0,
+               "disk_bytes": 10945790912, "ram_bytes": 536380416},
+     "web_only_cache": {"disk_hits": 0, "ram_hits": 414, "origin_reads": 616,
+                        "origin_bytes": 1030385664, "corrupt_blocks": 0, "disk_evictions": 0,
+                        "joined_reads": 0, "disk_bytes": 0, "ram_bytes": 535265280}}
+  ],
+  "timing": {
+    "prefetch_wall_s": 1390,
+    "first_token_s": 251.696,
+    "launch_s": 341.942,
+    "unit_cpu_s": 92.234,
+    "unit_wall_s": 1592.399
+  },
+  "rates": {
+    "tok_s_overall": 0.0117,
+    "tok_s_after_first": 0.0332,
+    "prefetch_mib_s_average": 7.5
+  },
+  "memory": {
+    "peak_bytes": 11400000000,
+    "peak_source": "systemd memory peak at unit exit (journal)"
+  },
+  "disk": {"persistent_cache_bytes": 10945790912},
+  "output": {"raw": "2\n1+\n\n", "first_token": "2", "tokens": 4, "temp": 0, "seed": 42},
+  "delta_vs_ram512": {
+    "first_token_s": -27.6,
+    "first_token_pct": -9.9,
+    "launch_s": -70.9,
+    "launch_pct": -17.2,
+    "generation_bytes": -274324352,
+    "generation_pct": -21.0,
+    "generation_origin_reads": -164,
+    "web_ram_hits": 164,
+    "expert_wait_s": -70.9,
+    "peak_mem_bytes": 3300000000,
+    "output_identical": true
+  }
+}
