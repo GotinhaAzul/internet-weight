@@ -76,7 +76,7 @@ def find_backend(args):
         raise ValueError('the mmap/graph hook requires llama.cpp b13046 (90cbf22e9)')
     return exe,env
 
-def launch(args, path, fd, layout, store, const_bytes, context):
+def launch(args, path, fd, layout, store, const_bytes, context, trace=None):
     exe, env = find_backend(args)
     hook=path / 'gemma-pager.so'
     headers=ROOT/'experiments/qwen3.8-flash-next/headers'
@@ -95,7 +95,7 @@ def launch(args, path, fd, layout, store, const_bytes, context):
              '--load-mode','mmap','--lazy-mode','off','--moe-cache-mib','0',
              '--no-repack','--no-warmup','--simple-io','--no-display-prompt','-no-cnv',
              '--temp','0','--seed','42']
-        pager=Pager(fd,layout.experts,store.read,args.mode,args.batch)
+        pager=Pager(fd,layout.experts,store.read,args.mode,args.batch,trace=trace)
         start=time.monotonic()
         output=dict(first=None, visible=bytearray(), failed=False)
         def relay(source):
@@ -103,6 +103,8 @@ def launch(args, path, fd, layout, store, const_bytes, context):
                 for chunk in iter(lambda:source.read1(4096),b''):
                     if output['first'] is None and chunk.strip():
                         output['first']=round(time.monotonic()-start,3)
+                        if trace is not None:
+                            trace('first_text',seconds=output['first'])
                     output['visible'].extend(chunk)
             except OSError:
                 output['failed']=True
@@ -157,7 +159,12 @@ def main(argv=None):
     p.add_argument('--timeout',type=int,default=180,help='Idle time before aborting a native run')
     p.add_argument('--prompt',default='1+1=')
     p.add_argument('--plan',action='store_true',help='Read only pinned GGUF metadata; show the disk budget and exit')
+    p.add_argument('--trace-jsonl',type=Path,help='Save routing, exact cache reads and waits; fail if the local-75 cache is incomplete')
     args=p.parse_args(argv)
+    if args.trace_jsonl and (not args.local_75 or args.plan or args.preload_only):
+        p.error('--trace-jsonl requires an inference run with --local-75')
+    if args.trace_jsonl and args.trace_jsonl.exists():
+        p.error('--trace-jsonl must name a new file')
     if platform.system()!='Linux' or platform.machine()!='x86_64' or sys.version_info<(3,12):
         p.error('requires Linux x86-64 and Python 3.12+')
     if not (0<=args.cache_gib<=30 and 0<=args.ram_mib<=1024 and
@@ -210,6 +217,11 @@ def main(argv=None):
                 raise OSError('not enough free RAM for RAM staging plus a 1 GiB runtime reserve')
         base=(args.dir/('ranges-75' if args.local_75 else 'ranges')) if cap else None
         with RangeStore(origin,base,disk_budget=cap,ram_budget=(args.ram_mib*MIB//2 if args.local_75 else args.ram_mib*MIB),max_chunk=16*MIB) as store, RangeStore(origin,ram_budget=args.ram_mib*MIB//2,max_chunk=16*MIB) as remote, tempfile.TemporaryDirectory(prefix='.iw-hybrid-',dir=args.dir) as tmp:
+            if args.trace_jsonl:
+                store.cache_only=True
+                missing=sum(key not in store.disk for key in selected)
+                if missing:
+                    raise ValueError(f"{missing} local ranges absent; refusing to predownload. Check --dir.")
             # An interrupted run can reuse existing cache entries. Corrupt
             # entries are freed before replacement, so their space is reusable.
             still_needed=max(0,disk_required-store.stats['disk_bytes']) if args.local_75 else disk_required
@@ -252,7 +264,24 @@ def main(argv=None):
                         return 0
                     pager_store = SplitStore(store, remote, selected)
                 before=origin.bytes
-                launch(args,path,fd,layout,pager_store,fixed,args.context)
+                if args.trace_jsonl:
+                    with args.trace_jsonl.open('x',encoding='utf-8',buffering=1) as trace_file:
+                        trace_lock=threading.Lock()
+                        trace_start=time.monotonic_ns()
+                        def trace(event, **fields):
+                            with trace_lock:
+                                trace_file.write(json.dumps(dict(event=event,t_ns=time.monotonic_ns()-trace_start,**fields),
+                                                            separators=(',',':'))+'\n')
+                        trace('start',batch=args.batch,local_ram_bytes=store.ram_budget,web_ram_bytes=remote.ram_budget)
+                        store.trace=lambda event, **fields: trace(event,tier='local',**fields)
+                        remote.trace=lambda event, **fields: trace(event,tier='web',**fields)
+                        try:
+                            launch(args,path,fd,layout,pager_store,fixed,args.context,trace=trace)
+                        finally:
+                            store.trace=remote.trace=None
+                        trace('done',origin_reads=remote.stats['origin_reads'],origin_bytes=remote.stats['origin_bytes'])
+                else:
+                    launch(args,path,fd,layout,pager_store,fixed,args.context)
                 emit('io',origin_requests=origin.requests,origin_body_bytes=origin.bytes,cache=dict(store.stats),
                      generation_origin_bytes=origin.bytes-before, web_only_cache=dict(remote.stats) if args.local_75 else None)
     return 0

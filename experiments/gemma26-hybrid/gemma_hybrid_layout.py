@@ -300,6 +300,8 @@ class RangeStore:
         self.disk=OrderedDict()
         self.ram=OrderedDict()
         self.inflight={}
+        self.trace=None
+        self.cache_only=False
         self.lock=threading.Lock()
         self.stats=dict(disk_hits=0,ram_hits=0,origin_reads=0,origin_bytes=0,corrupt_blocks=0,
                         disk_evictions=0,joined_reads=0,disk_bytes=0,ram_bytes=0)
@@ -395,19 +397,28 @@ class RangeStore:
         while self.stats["ram_bytes"]+key[1]>self.ram_budget:
             old,_=self.ram.popitem(last=False)
             self.stats["ram_bytes"]-=old[1]
+            if self.trace is not None:
+                self.trace('evict',offset=old[0],length=old[1],ram_bytes=self.stats["ram_bytes"])
         self.ram[key]=raw
         self.stats["ram_bytes"]+=key[1]
+
+    def _traced_result(self, key, source, start, raw):
+        if self.trace is not None:
+            self.trace('read',offset=key[0],length=key[1],source=source,
+                       elapsed_ns=time.monotonic_ns()-start)
+        return raw
 
     def read(self, offset, length):
         if offset<0 or not 0<length<=self.max_chunk or offset+length>self.origin.asset.size:
             raise ValueError("Invalid or oversized cache span")
         key=(offset,length)
         expected=self._expected(key)
+        started=time.monotonic_ns() if self.trace is not None else 0
         with self.lock:
             if key in self.ram:
                 self.ram.move_to_end(key)
                 self.stats["ram_hits"]+=1
-                return self.ram[key]
+                return self._traced_result(key,"ram",started,self.ram[key])
             if key in self.disk:
                 path,digest=self.disk[key]
                 try:
@@ -422,9 +433,11 @@ class RangeStore:
                     os.utime(path,None)
                     self.stats["disk_hits"]+=1
                     self._save_ram(key,raw)
-                    return raw
+                    return self._traced_result(key,"ssd",started,raw)
                 self.stats["corrupt_blocks"]+=1
                 self._remove_disk(key)
+            if self.cache_only:
+                raise ValueError(f"Local cache missing or invalid range {key}; refusing to predownload. Check --dir.")
             future=self.inflight.get(key)
             owner=future is None
             if owner:
@@ -432,7 +445,7 @@ class RangeStore:
             else:
                 self.stats["joined_reads"]+=1
         if not owner:
-            return future.result()
+            return self._traced_result(key,"joined",started,future.result())
         try:
             raw=self.origin.read(offset,length)
             if len(raw)!=length:
@@ -446,7 +459,7 @@ class RangeStore:
                 self._save_disk(key,raw,digest)
                 self._save_ram(key,raw)
                 future.set_result(raw)
-            return raw
+                return self._traced_result(key,"https",started,raw)
         except BaseException as exc:
             future.set_exception(exc)
             raise

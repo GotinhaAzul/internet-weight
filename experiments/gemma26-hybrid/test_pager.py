@@ -42,7 +42,8 @@ class TestPager(unittest.TestCase):
                     self.skipTest('staging test filesystem does not support punching')
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     stage_fixed(fd,[(0,2*PAGE),(10*PAGE,PAGE)],read,pool)
-                pager=Pager(fd,experts,read,mode)
+                events=[]
+                pager=Pager(fd,experts,read,mode,trace=lambda event,**fields: events.append(dict(event=event,**fields)))
                 first,second=socket.socketpair()
                 with first,second,ThreadPoolExecutor(1) as worker:
                     second.settimeout(4)
@@ -70,6 +71,9 @@ class TestPager(unittest.TestCase):
                     task.result(timeout=5)
                 self.assertEqual(pager.stats['route_events'],1)
                 self.assertEqual(pager.stats['expert_ops'],2)
+                self.assertEqual(events[0],dict(event='route',route=1,layer=0,batch_tokens=1,experts=(0,2)))
+                self.assertEqual({e['kind'] for e in events if e['event']=='ranges'},{'U','D'})
+                self.assertEqual(sum(e['elapsed_ns'] for e in events if e['event']=='wait'),pager.stats['expert_wait_ns'])
                 self.assertEqual(os.pread(fd,2*PAGE,0),pattern[:2*PAGE])
                 self.assertEqual(os.pread(fd,PAGE,10*PAGE),b'T'*PAGE)
                 self.assertEqual(os.pread(fd,8*PAGE,2*PAGE),bytes(8*PAGE))

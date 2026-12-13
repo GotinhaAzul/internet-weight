@@ -75,11 +75,12 @@ class Pager:
     All requests are for the router's actual choice, never a guess. No page is
     punched until ggml has synchronized the operation that was using it.
     """
-    def __init__(self, fd, experts, read, mode, batch=1):
+    def __init__(self, fd, experts, read, mode, batch=1, trace=None):
         if mode not in ("sync","overlap"):
             raise ValueError("unknown pager mode")
         self.fd,self.experts,self.read,self.mode,self.batch=fd,experts,read,mode,batch
         self.current=None
+        self.trace=trace
         self.stats=Counter()
         self._stats_lock=threading.Lock()
         self.futures={}
@@ -119,6 +120,11 @@ class Pager:
     def schedule(self,kind):
         if kind not in self.futures:
             pool = self.down if self.mode=="overlap" and kind==b'D' else self.up
+            if self.trace is not None:
+                layer,_,ids=self.current
+                tensor=self.tensor(layer,kind)
+                self.trace('ranges',route=self.stats['route_events'],layer=layer,kind=kind.decode(),
+                           experts=[[i,list(split(*tensor.expert_span(i)))] for i in ids])
             self.futures[kind]=[pool.submit(self.put,off,n)
                                 for start,length in self.ranges(kind)
                                 for off,n in split(start,length)]
@@ -150,6 +156,9 @@ class Pager:
                         required.add(b'G')
                     self.required=required
                     self.stats['route_events']+=1
+                    if self.trace is not None:
+                        self.trace('route',route=self.stats['route_events'],layer=layer,
+                                   batch_tokens=n,experts=ids)
                     if self.mode=="overlap":
                         for k in (b'U',b'G',b'D'):
                             if k in required:
@@ -165,7 +174,11 @@ class Pager:
                     self.stats['ready_ops']+=int(all(f.done() for f in futures))
                     for f in futures:
                         f.result()
-                    self.stats['expert_wait_ns']+=time.perf_counter_ns()-t
+                    waited=time.perf_counter_ns()-t
+                    self.stats['expert_wait_ns']+=waited
+                    if self.trace is not None:
+                        self.trace('wait',route=self.stats['route_events'],layer=layer,kind=kind.decode(),
+                                   elapsed_ns=waited)
                     self.stats['expert_ops']+=1
                     self.inflight=kind
                     conn.sendall(b'Y')
