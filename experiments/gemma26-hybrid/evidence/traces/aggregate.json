@@ -1,0 +1,93 @@
+{
+  "runs": [
+    {
+      "run": "p1",
+      "split": "calibration",
+      "prompt": "2+3=",
+      "first_text_s": 245.776,
+      "selections": 1920,
+      "experts": 1038,
+      "reused": 470,
+      "web_ranges": 560,
+      "web_again": 52,
+      "first_fetch": 936714240,
+      "repeat": 86980608,
+      "output": "25\n2"
+    },
+    {
+      "run": "p2",
+      "split": "calibration",
+      "prompt": "The opposite of cold is",
+      "first_text_s": 293.736,
+      "selections": 2160,
+      "experts": 1155,
+      "reused": 508,
+      "web_ranges": 612,
+      "web_again": 67,
+      "first_fetch": 1023694848,
+      "repeat": 112628736,
+      "output": "hot."
+    },
+    {
+      "run": "p3",
+      "split": "calibration",
+      "prompt": "In Python, len([1, 2, 3]) is",
+      "first_text_s": 742.224,
+      "selections": 4320,
+      "experts": 1724,
+      "reused": 954,
+      "web_ranges": 976,
+      "web_again": 369,
+      "first_fetch": 1632559104,
+      "repeat": 853079040,
+      "output": "4. len"
+    },
+    {
+      "run": "p4",
+      "split": "heldout",
+      "prompt": "7*8=",
+      "first_text_s": 282.614,
+      "selections": 1920,
+      "experts": 981,
+      "reused": 476,
+      "web_ranges": 554,
+      "web_again": 36,
+      "first_fetch": 926678016,
+      "repeat": 60217344,
+      "output": "64*"
+    },
+    {
+      "run": "p5",
+      "split": "heldout",
+      "prompt": "Translate \"the door is open\" into Portuguese:",
+      "first_text_s": 483.641,
+      "selections": 3360,
+      "experts": 1417,
+      "reused": 732,
+      "web_ranges": 774,
+      "web_again": 201,
+      "first_fetch": 1294672896,
+      "repeat": 366879744,
+      "output": "<|channel>thought"
+    }
+  ],
+  "expert_set_sizes": {
+    "p1": 1038,
+    "p2": 1155,
+    "p3": 1724,
+    "p4": 981,
+    "p5": 1417
+  },
+  "jaccard": {
+    "p1|p2": 0.384,
+    "p1|p3": 0.414,
+    "p1|p4": 0.623,
+    "p1|p5": 0.358,
+    "p2|p3": 0.369,
+    "p2|p4": 0.312,
+    "p2|p5": 0.503,
+    "p3|p4": 0.373,
+    "p3|p5": 0.375,
+    "p4|p5": 0.308
+  }
+}
