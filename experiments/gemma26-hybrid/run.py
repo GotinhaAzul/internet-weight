@@ -55,12 +55,13 @@ class SplitStore:
 
 
 def prime_weights(store, keys, pool):
-    for i in range(0, len(keys), 8):
-        futures = [pool.submit(store.read, *key) for key in keys[i:i+8]]
+    batch = 32
+    for i in range(0, len(keys), batch):
+        futures = [pool.submit(store.read, *key) for key in keys[i:i+batch]]
         for f in futures:
             f.result()
-        if i % 128 == 0 or i + 8 >= len(keys):
-            emit('preload', completed_ranges=min(i+8, len(keys)), total_ranges=len(keys))
+        if i % 128 == 0 or i + batch >= len(keys):
+            emit('preload', completed_ranges=min(i+batch, len(keys)), total_ranges=len(keys))
 
 
 def find_backend(args):
@@ -242,7 +243,8 @@ def main(argv=None):
                 emit('fixed_ready',seconds=round(time.monotonic()-start,3),actual_disk_bytes=os.fstat(fd).st_blocks*512)
                 pager_store = store
                 if args.local_75:
-                    with ThreadPoolExecutor(max_workers=4) as pool:
+                    # local deviation: 4 -> 32 workers, batch 8 -> 32; link saturates ~9.3 MiB/s
+                    with ThreadPoolExecutor(max_workers=32) as pool:
                         prime_weights(store, selected, pool)
                     emit('local_ready', unique_bytes=fixed+expert_bytes, web_only_bytes=MODEL.size-fixed-expert_bytes,
                          persistent_bytes=store.stats['disk_bytes'])
