@@ -1,0 +1,49 @@
+{"event": "plan", "staging": "RAM memfd", "weights_bytes": 14618145824, "fixed_bytes": 1771779104, "active_layer_max_bytes": 26763264, "sparse_padding_max_bytes": 62914560, "cache_cap_bytes": 10961614880, "free_disk_recommended_bytes": 11095832608, "batch": 1, "ram_cache_bytes": 1073741824, "device": "cpu", "preloaded_unique_bytes": 10961614880, "web_only_bytes": 3656530944}
+{"event": "fixed_ready", "seconds": 2.474, "actual_disk_bytes": 1772023808}
+{"event": "preload", "completed_ranges": 32, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 160, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 288, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 416, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 544, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 672, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 800, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 928, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 1056, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 1184, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 1312, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 1440, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 1568, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 1696, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 1824, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 1952, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 2080, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 2208, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 2336, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 2464, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 2592, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 2720, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 2848, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 2976, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 3104, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 3232, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 3360, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 3488, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 3616, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 3744, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 3872, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 4000, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 4128, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 4256, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 4384, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 4512, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 4640, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 4768, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 4896, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 5024, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 5152, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 5280, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 5408, "total_ranges": 5494}
+{"event": "preload", "completed_ranges": 5494, "total_ranges": 5494}
+{"event": "local_ready", "unique_bytes": 10961614880, "web_only_bytes": 3656530944, "persistent_bytes": 10945790912}
+{"event": "result", "seconds": 342.35, "first_text_from_backend_s": 251.608, "fixed_staged_bytes": 1771779104, "mode": "overlap", "complete_file_present": false, "route_events": 240, "ready_ops": 212, "expert_staged_bytes": 6423183360, "expert_wait_ns": 340259007075, "expert_ops": 480, "punched_bytes": 6408392704}
+{"event": "io", "origin_requests": 617, "origin_body_bytes": 1047162880, "cache": {"disk_hits": 8433, "ram_hits": 15, "origin_reads": 0, "origin_bytes": 0, "corrupt_blocks": 0, "disk_evictions": 0, "joined_reads": 0, "disk_bytes": 10945790912, "ram_bytes": 536380416}, "generation_origin_bytes": 1030385664, "web_only_cache": {"disk_hits": 0, "ram_hits": 414, "origin_reads": 616, "origin_bytes": 1030385664, "corrupt_blocks": 0, "disk_evictions": 0, "joined_reads": 0, "disk_bytes": 0, "ram_bytes": 536380416}}
