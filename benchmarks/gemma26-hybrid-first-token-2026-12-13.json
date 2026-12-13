@@ -1,0 +1,71 @@
+{
+  "experiment": "gemma26-q4-hybrid-local75-first-token",
+  "date": "2026-12-13",
+  "checkpoint": "ggml-org/gemma-4-26B-A4B-it-GGUF",
+  "revision": "9cf8c8db0f83fb4582f15381f8fb1a7c1b0b9ca2",
+  "file": "gemma-4-26B-A4B-it-Q4_0.gguf",
+  "checkpoint_bytes": 14618145824,
+  "machine": {
+    "cpu": "AMD Ryzen 5 5500 (12 threads)",
+    "ram_gib": 31,
+    "gpu_offload": false,
+    "os": "Linux 7.2.15 (Arch/Omarchy)",
+    "python": "3.14.7",
+    "backend": "llama.cpp b13046 (90cbf22e9)",
+    "link_single_stream_mib_s": 8.4,
+    "link_parallel_8_mib_s": 9.3
+  },
+  "command": "python3 iw.py recipe gemma-26b-q4-hybrid --local-75 --ram-staging --ram-mib 512 --tokens 4 --prompt '1+1='",
+  "local_deviation": {
+    "file": "experiments/gemma26-hybrid/run.py",
+    "change": "prime_weights batch 8 -> 32; ThreadPoolExecutor max_workers 4 -> 32",
+    "reason": "8 requests in flight sustained 4.5 MiB/s against a 9.3 MiB/s link",
+    "measured_effect_mib_s": [4.5, 8.0],
+    "integrity_changed": false
+  },
+  "staging": {
+    "mode": "ram-staging",
+    "ram_cache_bytes": 536870912,
+    "fixed_staged_bytes": 1771779104,
+    "cache_cap_bytes": 10961614880,
+    "web_only_bytes": 3656530944,
+    "persistent_bytes": 10945790912,
+    "complete_file_present": false
+  },
+  "events": [
+    {"event": "fixed_ready", "seconds": 1.37, "actual_disk_bytes": 1772023808},
+    {"event": "local_ready", "unique_bytes": 10961614880, "web_only_bytes": 3656530944, "persistent_bytes": 10945790912},
+    {"event": "result", "seconds": 412.809, "first_text_from_backend_s": 279.308, "mode": "overlap",
+     "route_events": 240, "ready_ops": 183, "expert_staged_bytes": 6423183360,
+     "expert_wait_ns": 410684545136, "expert_ops": 480, "punched_bytes": 6408392704},
+    {"event": "io", "origin_requests": 4291, "origin_body_bytes": 7214980096,
+     "generation_origin_bytes": 1304709120,
+     "cache": {"disk_hits": 4938, "ram_hits": 0, "origin_reads": 3510, "origin_bytes": 5893493760,
+               "corrupt_blocks": 0, "disk_evictions": 0, "joined_reads": 0,
+               "disk_bytes": 10945790912, "ram_bytes": 266517504},
+     "web_only_cache": {"disk_hits": 0, "ram_hits": 250, "origin_reads": 780,
+                        "origin_bytes": 1304709120, "corrupt_blocks": 0, "disk_evictions": 0,
+                        "joined_reads": 0, "disk_bytes": 0, "ram_bytes": 267632640}}
+  ],
+  "timing": {
+    "prefetch_wall_s": 1736,
+    "first_token_s": 279.308,
+    "launch_s": 412.809,
+    "session_wall_s": 2129,
+    "unit_cpu_s": 69.7,
+    "unit_wall_s": 1130.186
+  },
+  "rates": {
+    "tok_s_overall": 0.0097,
+    "tok_s_after_first": 0.0225,
+    "prefetch_mib_s_average": 7.4
+  },
+  "memory": {
+    "peak_bytes": 8100000000,
+    "peak_source": "systemd memory peak at unit exit (journal)",
+    "sampled_current_bytes": 8310923264
+  },
+  "disk": {"persistent_cache_bytes": 10945790912, "working_files_bytes_approx": 85000000, "free_before_gib": 267},
+  "output": {"raw": "2\n1+\n\n", "first_token": "2", "tokens": 4, "temp": 0, "seed": 42},
+  "not_proven": ["parity against full local model", "sync vs overlap speed", "warm-cache repeat"]
+}
