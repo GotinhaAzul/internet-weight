@@ -43,8 +43,12 @@ headroom. Without `--ram-staging`, allow at least 14 GB for the sparse
 working copy as well. Use `--dir /path/on/ssd` to choose the destination.
 Repeat the same command to reuse the cached ranges, or add `--preload-only`
 to populate them without inference. Keep `--local-75` in subsequent runs.
-This hybrid is **CPU only**. The native fixture checks exact Q4 parity
-and web misses; the full 26B first token and WAN speed remain unverified.
+This hybrid is **CPU only**. The synthetic native fixture checks exact Q4
+parity and web misses. [Recorded full-model runs](RESULTS-2026-12-13.md)
+produced four tokens on a Ryzen 5 5500 with roughly 75% of the checkpoint
+cached on SSD. First text took 279.3 s after preparation with a 512 MiB RAM
+cache, and generation fetched 1.30 GB over HTTPS. Full-model parity against
+local inference and controlled WAN speed comparisons remain unverified.
 
 ## What the modes do
 
