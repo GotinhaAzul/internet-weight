@@ -38,7 +38,7 @@ See [Recipes](RECIPES.md) for prerequisites, flags, and verified setups.
 | Use a GGUF you already downloaded | [Local GGUF](GUIDE.md#run-a-local-gguf). Map the file from SSD; GPU offload depends on the backend. |
 | Chat locally without a saved weight file | [Gemma 4 E2B Web Chat](WEB-CHAT.md). Download the entire 2.84 GB GGUF into RAM once per server start; no per-token HTTP reads. |
 | Keep only part of a checkpoint locally | [Gemma 4 E4B BF16: Disk + Web](GUIDE.md#try-disk--web-with-gemma). Check RAM, then a prepared local cache, then HTTP for missing blocks. |
-| Try exact expert paging with an SSD cache | [Gemma 4 26B Q4 hybrid](experiments/gemma26-hybrid/README.md). CPU-only; native fixture verified, full-model WAN performance unverified. |
+| Try exact expert paging with an SSD cache | [Gemma 4 26B Q4 hybrid](experiments/gemma26-hybrid/README.md). CPU-only; [recorded full-model runs](experiments/gemma26-hybrid/RESULTS-2026-12-13.md), not a chat preset. |
 | Reproduce the no-weight-file Qwen demos | [Qwen4 35B](experiments/qwen4-web/README.md) or [Qwen3.8 Flash-Next 177B](experiments/qwen3.8-flash-next/README.md). Feasibility runs, not chat presets. |
 
 ## Results
@@ -68,12 +68,27 @@ Memory figures are run estimates, not whole-system requirements.
 Same checkpoint, prompt, and first token (ID `6294`). The hybrid run
 prepared **4.53 GB** of cached weights separately, on a RAM-backed
 filesystem in the VM. The chart counts only checkpoint bytes fetched over
-HTTP during generation, not warmup or metadata. It does not show SSD
-throughput or sustained chat speed.
+HTTP during generation, not metadata. Preparation plus the first generation
+fetched the same **9.29 GB** of checkpoint bytes as the web-only run. It
+does not show SSD throughput or sustained chat speed.
 
 [Web-only measurements](MEASUREMENTS.md#official-first-token-runs) ·
 [Web-only JSON](benchmarks/bf16-frontier.json) ·
 [Hybrid JSON](benchmarks/bf16-hybrid.json)
+
+### Gemma 4 26B Q4: exact expert paging with an SSD cache
+
+Two recorded Ryzen 5 5500 CPU runs kept roughly 75% of the checkpoint on
+SSD and fetched missing ranges over HTTPS. Both generated four tokens.
+
+| RAM cache cap | First token **after preparation** | HTTPS during generation |
+| --- | ---: | ---: |
+| 512 MiB | 279.3 s | 1.30 GB |
+| 1,024 MiB | 251.7 s | 1.03 GB |
+
+The times exclude preparing the SSD cache. These are recorded runs, not a
+controlled speed comparison or a full-model parity test against local
+inference. [Run notes, setup differences, and traces](experiments/gemma26-hybrid/RESULTS-2026-12-13.md).
 
 ## How it works
 
