@@ -2,52 +2,100 @@
 
 **Stream the weights from the web. Generate the tokens on your own machine.**
 
-Can a model generate text without fitting entirely in RAM?
-Two CPU experiments streamed weights from the web without loading a whole
-checkpoint into RAM or writing model weights to disk.
+`internet-weight` explores where model weights can live: on SSD, in RAM, or
+on the web. The host serves model bytes; inference and prompts stay local.
+In one Linux CPU demo, an **83.62 GB** checkpoint produced a single token
+with **5.34 GB estimated peak memory** and no weight file on disk. It took
+**4 min 30 s**.
 
-> **This is a proof of concept, not a replacement for SSD streaming.**
-> If you can store the model locally, prefer an SSD: it works offline and
-> avoids network latency, connection failures, and server rate limits.
+[Quick start](#quick-start) · [Choose a mode](#choose-a-mode) · [Results](#results) · [How it works](#how-it-works)
 
-## Start here: local, hybrid, or web
+> **Research prototype, not a replacement for SSD streaming.** If you can
+> store the weights locally, start there: SSD works offline and avoids
+> HTTP latency, failures, and rate limits.
 
-Run `python3 iw.py recipes` to list the [named launch recipes](RECIPES.md).
+## Quick start
 
-| What you want | Use this |
+From a local checkout, list the available recipes without downloading weights:
+
+```sh
+python3 iw.py recipes
+```
+
+Already have a GGUF? Follow the [Linux backend setup](GUIDE.md#get-started-on-linux),
+then try a short offline generation:
+
+```sh
+python3 iw.py recipe local-gguf --path /models/model.gguf
+```
+
+See [Recipes](RECIPES.md) for prerequisites, flags, and verified setups.
+
+## Choose a mode
+
+| If you want to… | Start here |
 | --- | --- |
-| **Run a GGUF you already downloaded** | [Local GGUF](GUIDE.md#run-a-local-gguf). Keep the file on SSD and, if your backend supports it, offload layers to the GPU. No web weights. |
-| **Use disk and RAM first, fetch missing weight blocks** | [Gemma 4 E4B BF16: Disk + Web](GUIDE.md#try-disk--web-with-gemma). The weight lookup checks RAM, then a partial disk cache, then HTTP. Start on CPU; the reduced integration test is not a GPU benchmark. |
-| **Reproduce the 177B video** | [Qwen3.8 Flash-Next 177B experiment](experiments/qwen3.8-flash-next/README.md). This is the slow web-streaming proof of concept, not a chat preset. |
+| Use a GGUF you already downloaded | [Local GGUF](GUIDE.md#run-a-local-gguf). Map the file from SSD; GPU offload depends on the backend. |
+| Chat locally without a saved weight file | [Gemma 4 E2B Web Chat](WEB-CHAT.md). Download the entire 2.84 GB GGUF into RAM once per server start; no per-token HTTP reads. |
+| Keep only part of a checkpoint locally | [Gemma 4 E4B BF16: Disk + Web](GUIDE.md#try-disk--web-with-gemma). Check RAM, then a prepared local cache, then HTTP for missing blocks. |
+| Try exact expert paging with an SSD cache | [Gemma 4 26B Q4 hybrid](experiments/gemma26-hybrid/README.md). CPU-only; native fixture verified, full-model WAN performance unverified. |
+| Reproduce the no-weight-file Qwen demos | [Qwen4 35B](experiments/qwen4-web/README.md) or [Qwen3.8 Flash-Next 177B](experiments/qwen3.8-flash-next/README.md). Feasibility runs, not chat presets. |
 
-**Not yet:** an automatic SSD/RAM/VRAM/web policy for arbitrary models. Qwen
-trials choose the data source explicitly. The separate [Qwen3.8 FN
-prototype](https://github.com/GotinhaAzul/internet-weight/pull/5) keeps the
-core local and fetches only PLE lookup data from a trusted remote host.
-It does not fall back to the web for missing experts.
+## Results
+
+### Qwen: generation without a local weight file
+
+| Recorded Linux CPU run | Checkpoint | Estimated peak memory | First token |
+| --- | ---: | ---: | ---: |
+| [Qwen4-35B-A3B · IQ2_S](experiments/qwen4-web/README.md) | 13.39 GB main GGUF¹ | 5.72 GB (5.33 GiB) | 2 min 54 s² |
+| [Qwen3.8 Flash-Next 177B · IQ3_S](experiments/qwen3.8-flash-next/README.md) | 83.62 GB | 5.34 GB (4.98 GiB) | 4 min 30 s³ |
+
+1. The 35B run also used a separate remote BF16 n-gram table.
+2. Measured from pressing **R**. It generated four tokens, averaging
+   **18.5 s/token** over the three steps after the first.
+3. Measured from launcher start. It generated one token; sustained speed
+   was not measured. The VM had **9.7 GiB** of host RAM.
+
+Both used a 256-token context, with no swap or weight file on disk. These
+were separate short runs with different timing boundaries, **not a
+head-to-head benchmark** or proof of operation on a physical 6 GB machine.
+Memory figures are run estimates, not whole-system requirements.
+
+### Gemma: less web traffic when the cache is already warm
+
+![Gemma 4 E4B BF16 weight traffic: 9.29 GB web-only vs. 4.76 GB hybrid after warmup](docs/results/weight-traffic.svg)
+
+Same checkpoint, prompt, and first token (ID `6294`). The hybrid run
+prepared **4.53 GB** of cached weights separately, on a RAM-backed
+filesystem in the VM. The chart counts only checkpoint bytes fetched over
+HTTP during generation, not warmup or metadata. It does not show SSD
+throughput or sustained chat speed.
+
+[Web-only measurements](MEASUREMENTS.md#official-first-token-runs) ·
+[Web-only JSON](benchmarks/bf16-frontier.json) ·
+[Hybrid JSON](benchmarks/bf16-hybrid.json)
 
 ## How it works
 
-1. Keep the shared weights and other always-needed blocks in RAM.
-2. At each paged layer, Qwen picks which specialized parts of the model
-   (the *experts*) to use. For a cache miss, the runtime requests the needed
-   byte ranges over HTTP and keeps the fetched weights in a bounded RAM cache.
-3. The CPU uses those weights to generate tokens locally. The host serves
-   model bytes, not model responses. It can still see which ranges were requested.
+In the Qwen **expert-paging** demos, the model keeps fixed weights in RAM.
+When the router picks an expert, the runtime uses already-cached bytes
+or requests the missing range. The CPU computes the next token.
 
-## What we measured
+```mermaid
+flowchart TD
+    A["Local CPU selects experts"] --> B{"Requested expert in RAM?"}
+    B -->|Yes| C["Compute locally"]
+    B -->|No| D["Fetch missing byte range over HTTP"]
+    D --> E["Store in a bounded RAM cache"]
+    E --> C
+```
 
-| Linux CPU VM | Qwen4-35B-A3B IQ2_S | Qwen3.8 Flash-Next 177B IQ3_S |
-| --- | --- | --- |
-| Estimated peak memory | **5.72 GB** (5.33 GiB) | **5.34 GB** (4.98 GiB) |
-| Time to first token | **2 min 54 s** from pressing **R** | **4 min 30 s** from launcher start |
-| Generated tokens | Four; **18.5 s/token** after the first | One; sustained speed not measured |
-| Weight file on disk or swap | Neither | Neither |
+The weight host can still see which ranges were requested. This diagram
+describes expert paging, not a universal SSD/RAM/VRAM/web policy. The
+[Qwen4 remote n-gram patch](qwen4-ple-web/README.md) and the separate
+[Qwen3.8 FN prototype](https://github.com/GotinhaAzul/internet-weight/pull/5)
+keep the core local and fetch lookup data, rather than fetching missing
+experts.
 
-These are separate short runs with a 256-token context, not a controlled
-head-to-head comparison. The estimates exclude unrelated system memory.
-Neither was run on a physical 6 GB machine or demonstrated usable chat speed.
-
-[35B demo and reproduction](experiments/qwen4-web/README.md) ·
-[177B demo and reproduction](experiments/qwen3.8-flash-next/README.md) ·
-[Other backends and Gemma experiments](GUIDE.md)
+[Backend guide and fixture results](GUIDE.md) ·
+[Gemma BF16 repro](EXPERIMENT.md) · [All launch recipes](RECIPES.md)
