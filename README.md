@@ -91,9 +91,26 @@ The times exclude preparing the SSD cache. These are recorded runs, not a
 controlled speed comparison or a full-model parity test against local
 inference. [Run notes, setup differences, and traces](experiments/gemma26-hybrid/RESULTS-2026-12-13.md).
 
+### NemoChonk Nano 95B: less web traffic with a per-layer expert cache
+
+A CPU-only VM ran the 26.76 GB UD-IQ2_XXS checkpoint without swap or a
+weight file on disk. Both runs used the same 256 MiB expert cache budget.
+
+| Cache policy | Generation after first token | HTTP weight bytes per decode step |
+| --- | ---: | ---: |
+| Global LRU | 0.0424 tok/s | 455.15 MB |
+| Per-layer retention | **0.0604 tok/s** | **317.56 MB** |
+
+Per-layer retention fetched about **30% fewer bytes**. The complete output
+and all 252 observed routing decisions matched. This was one short A/B run
+with eight decode steps per policy: **16.55 s per step** even with retention,
+well below interactive chat speed.
+
+[A/B setup, raw traces, and limits](experiments/nemochonk-web/CHAT-SPEED.md).
+
 ## How it works
 
-In the Qwen **expert-paging** demos, the model keeps fixed weights in RAM.
+In the Qwen and NemoChonk **expert-paging** demos, the model keeps fixed weights in RAM.
 When the router picks an expert, the runtime uses already-cached bytes
 or requests the missing range. The CPU computes the next token.
 
