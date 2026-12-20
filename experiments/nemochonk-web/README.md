@@ -76,3 +76,72 @@ chat-speed benchmark.
 [Range and routing trace](evidence/ud-iq2-cpu-vm.events.jsonl) ·
 [Backend timings](evidence/ud-iq2-cpu-vm.backend.log) ·
 [Generated text](evidence/ud-iq2-cpu-vm.output.txt).
+
+## Faster prompt processing: exact expert union
+
+Use this opt-in mode for a short prompt on the pinned UD-IQ2_XXS model:
+
+```sh
+python experiments/nemochonk-web/run.py --backend "$L/llama-completion" \
+  --hook .tmp/nemochonk-web/pager.so --output .tmp/nemochonk-web/run-batch5 \
+  --source ud-iq2 --prefill-batch 5 --cache-mib 96 --ram-mib 4096 \
+  --max-http-mib 6250 --workers 8 --threads 4 --prompt '1+1=' --tokens 3 --expect '^\s*2'
+```
+
+Instead of reloading overlapping expert weights for each prompt position, the
+native graph exposes up to five exact top-10 rows together. For each block the
+pager fetches their **union** once; each position still uses its own ten experts.
+This does not predict future tokens, approximate the router or batch the
+autoregressive decode steps. One-position mode remains available (and is the
+default). The launcher rejects an undersized cache **before** staging fixed
+weights; the five-position worst case needs 92 MiB on this checkpoint. The RAM
+and swap checks remain active. `--max-http-mib` caps scheduled successful range
+body sizes; protocol traffic, redirects and partial failed retries are excluded.
+
+| Same checkpoint, CPU VM, prompt and three-token output budget | Scalar (64 MiB) | Batch 5 (96 MiB) |
+| --- | ---: | ---: |
+| Fixed-weight stage, cold process | 66.13 s | 78.83 s |
+| Prompt eval, five positions (backend) | 126.01 s | 61.38 s |
+| First visible text from launcher start | ~192.92 s | ~140.71 s |
+| HTTP expert bytes for the whole prompt | 2.276 GB | 1.637 GB |
+| Successful range requests, complete run | 4,287 | 3,393 |
+| HTTP body bytes, complete run | 6.674 GB | 6.034 GB |
+| Expert bytes per subsequent decode position | 455.15 MB | 455.15 MB |
+| Decode time per step (only two steps) | 22.75 s | 21.44 s |
+| Sampled peak memory estimate | 3.64 GiB | 3.68 GiB |
+
+The batched run fetched **639,172,608 fewer bytes** with the same output bytes.
+All 28 block masks matched the scalar reference's union over the five prompt
+positions; the 56 masks in the two decode steps also matched. Neither run had a
+single cache hit across callbacks. The improvement in expert bytes came from
+deduplicating *within* the prompt batch, not from a warm cache. The cold processes
+ran at different times over the WAN. In particular, the small decode-time change
+is not evidence of a decode optimization: its bytes did not change. This is one
+prompt, not a quality or logit-equivalence benchmark.
+
+[Batch-5 receipt and exact output](evidence/ud-iq2-cpu-vm-batch5.receipt.json)
+· [Routing trace](evidence/ud-iq2-cpu-vm-batch5.events.jsonl)
+· [Backend timings](evidence/ud-iq2-cpu-vm-batch5.backend.log).
+
+Compare the per-block route sets offline; no weights are loaded:
+
+```sh
+E=experiments/nemochonk-web
+python "$E/compare_trace.py" "$E/evidence/ud-iq2-cpu-vm.events.jsonl" \
+  "$E/evidence/ud-iq2-cpu-vm-batch5.events.jsonl" --prompt-positions 5
+```
+
+Optional native callback fixture with the same pinned headers (no model/network):
+
+```sh
+cc -O2 -Wall -Wextra -Werror -I"$H" "$E/test_hook.c" -ldl -o .tmp/nemochonk-web/test-hook
+.tmp/nemochonk-web/test-hook
+# Each of these must refuse the fixture with exit code 86:
+( .tmp/nemochonk-web/test-hook mismatch; test "$?" -eq 86 )
+( .tmp/nemochonk-web/test-hook duplicate; test "$?" -eq 86 )
+```
+
+## Decode follow-up
+
+See the [eight-step paired retention benchmark](CHAT-SPEED.md) for measured
+decode tok/s, traffic, and limits to chat speed under the same no-file setup.

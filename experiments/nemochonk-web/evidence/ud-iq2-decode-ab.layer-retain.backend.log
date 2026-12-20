@@ -1,0 +1,25 @@
+0.00.010.928 I llama_completion: llama backend init
+0.00.010.944 I llama_completion: load the model and apply lora adapter, if any
+IW_NANO_MAP 26760020512
+0.00.524.833 I cmn          init: llama threadpool init, n_threads = 4
+0.00.529.286 I
+0.00.529.382 I system_info: n_threads = 4 (n_threads_batch = 4) / 9 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 |
+0.00.529.389 I
+0.00.529.465 I sampler seed: 4294967295
+0.00.529.481 I sampler params:
+	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
+	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64
+	top_k = 40, top_p = 1.000, min_p = 0.005, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000
+	mirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900
+0.00.529.499 I sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> ?top-p -> min-p -> ?xtc -> temp-ext -> greedy
+0.00.529.504 I generate: n_ctx = 256, n_batch = 5, n_predict = 9, n_keep = 1
+0.00.529.504 I
+3.23.314.219 I common_perf_print:    sampling time =       7.85 ms
+3.23.314.223 I common_perf_print:    samplers time =       1.49 ms /    14 tokens
+3.23.314.244 I common_perf_print:        load time =   70390.47 ms
+3.23.314.252 I common_perf_print: prompt eval time =   70390.17 ms /     5 tokens (14078.03 ms per token,     0.07 tokens per second)
+3.23.314.253 I common_perf_print:        eval time =  132385.75 ms /     8 runs   (16548.22 ms per token,     0.06 tokens per second)
+3.23.314.253 I common_perf_print:       total time =  202784.96 ms /    13 tokens
+3.23.314.254 I common_perf_print: unaccounted time =       1.20 ms /   0.0 %      (total - sampling - prompt eval - eval) / (total)
+3.23.314.254 I common_perf_print:    graphs reused =          7
+3.23.314.254 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)

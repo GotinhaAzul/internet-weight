@@ -1,0 +1,209 @@
+{
+  "model": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf",
+  "accepted_http_body_bytes": 12732182432,
+  "successful_http_requests": 11449,
+  "measured_fixed_stage_bytes": 3487526816,
+  "measured_fixed_stage_s": 69.56349208499887,
+  "same_output_text_and_routes": true,
+  "arms": {
+    "lru": {
+      "cache_mib": 256,
+      "stdout": ", there was a king who had a beautiful\n\n",
+      "first_visible_after_backend_launch_s": 76.9825242950028,
+      "measured_fixed_staging_s": 69.56349208499887,
+      "staging_plus_case_ttft_s": 146.54647020398988,
+      "native_prompt_positions": 5,
+      "native_prompt_eval_s": 76.47753999999999,
+      "native_decode_steps": 8,
+      "native_decode_s": 188.76381,
+      "decode_tok_s": 0.042381005130167695,
+      "body_bytes_per_decode_token": 455147520.0,
+      "successful_requests_per_decode_token": 550.25,
+      "controller_seconds_per_token": 23.348217706872674,
+      "outside_controller_seconds_per_token": 0.24725854312732665,
+      "peak_accounted_bytes": 4115881984,
+      "peak_memfd_bytes": 3747901440,
+      "cold_expert_cache_hits": 0,
+      "cold_expert_cache_misses": 3188,
+      "case_http_bytes": 5172658176,
+      "case_successful_requests": 6160,
+      "decode_positions": [
+        {
+          "body_bytes": 455147520,
+          "successful_requests": 558,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 24.36101086201961,
+          "first_ever_expert_bytes": 141312000
+        },
+        {
+          "body_bytes": 455147520,
+          "successful_requests": 552,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 23.475368174971663,
+          "first_ever_expert_bytes": 185057280
+        },
+        {
+          "body_bytes": 455147520,
+          "successful_requests": 546,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 23.17926019198785,
+          "first_ever_expert_bytes": 112312320
+        },
+        {
+          "body_bytes": 455147520,
+          "successful_requests": 550,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 22.770087659038836,
+          "first_ever_expert_bytes": 73728000
+        },
+        {
+          "body_bytes": 455147520,
+          "successful_requests": 546,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 23.851226072962163,
+          "first_ever_expert_bytes": 208404480
+        },
+        {
+          "body_bytes": 455147520,
+          "successful_requests": 550,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 22.733609079979942,
+          "first_ever_expert_bytes": 126713856
+        },
+        {
+          "body_bytes": 455147520,
+          "successful_requests": 546,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 23.05096802499611,
+          "first_ever_expert_bytes": 104153088
+        },
+        {
+          "body_bytes": 455147520,
+          "successful_requests": 554,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 23.364211589025217,
+          "first_ever_expert_bytes": 55492608
+        }
+      ]
+    },
+    "layer-retain": {
+      "cache_mib": 256,
+      "stdout": ", there was a king who had a beautiful\n\n",
+      "first_visible_after_backend_launch_s": 70.96838580099575,
+      "measured_fixed_staging_s": 69.56349208499887,
+      "staging_plus_case_ttft_s": 140.5323683040042,
+      "native_prompt_positions": 5,
+      "native_prompt_eval_s": 70.39017,
+      "native_decode_steps": 8,
+      "native_decode_s": 132.38575,
+      "decode_tok_s": 0.06042946465159581,
+      "body_bytes_per_decode_token": 317564928.0,
+      "successful_requests_per_decode_token": 385.75,
+      "controller_seconds_per_token": 16.327079588972992,
+      "outside_controller_seconds_per_token": 0.2211391610270077,
+      "peak_accounted_bytes": 4118024192,
+      "peak_memfd_bytes": 3747426304,
+      "cold_expert_cache_hits": 679,
+      "cold_expert_cache_misses": 2509,
+      "case_http_bytes": 4071997440,
+      "case_successful_requests": 4844,
+      "decode_positions": [
+        {
+          "body_bytes": 416415744,
+          "successful_requests": 510,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 19.608017118938733,
+          "first_ever_expert_bytes": 141312000
+        },
+        {
+          "body_bytes": 333398016,
+          "successful_requests": 406,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 17.34615228799521,
+          "first_ever_expert_bytes": 185057280
+        },
+        {
+          "body_bytes": 296534016,
+          "successful_requests": 356,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 16.489194530979148,
+          "first_ever_expert_bytes": 112312320
+        },
+        {
+          "body_bytes": 270778368,
+          "successful_requests": 334,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 14.541251039001509,
+          "first_ever_expert_bytes": 73728000
+        },
+        {
+          "body_bytes": 350060544,
+          "successful_requests": 422,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 17.88851007098856,
+          "first_ever_expert_bytes": 208404480
+        },
+        {
+          "body_bytes": 304005120,
+          "successful_requests": 368,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 15.532147531979717,
+          "first_ever_expert_bytes": 126713856
+        },
+        {
+          "body_bytes": 284884992,
+          "successful_requests": 342,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 15.007900853001047,
+          "first_ever_expert_bytes": 104153088
+        },
+        {
+          "body_bytes": 284442624,
+          "successful_requests": 348,
+          "layers_with_misses": 28,
+          "controller_wait_seconds": 14.203463278900017,
+          "first_ever_expert_bytes": 55492608
+        }
+      ]
+    }
+  },
+  "bandwidth_only": {
+    "assumed_link_gbps": 1.0,
+    "target_tok_s": 5.0,
+    "maximum_bytes_per_token_at_target": 25000000.0,
+    "optimistic_minimum_bytes_per_decode_with_finite_cache": 186712064,
+    "min_gbps_at_target_from_finite_capacity_only": 7.468482560000001,
+    "ideal_unlimited_demand_cache_first_ever_bytes_mean": 125896704.0,
+    "maximum_tok_s_from_ideal_demand_retention_only": 0.9928774624631952,
+    "min_gbps_at_target_from_ideal_demand_retention_only": 5.035868160000001,
+    "min_gbps_at_target_from_measured_retention_bytes": 12.70259712,
+    "notes": "Conditional on these routes; no predictive prefetch. Ignores RTT, compute, and protocol overhead."
+  },
+  "date_utc": "2026-12-20",
+  "backend": "llama.cpp b13554 (765f2807b246849c2691b83e175b4401c0e055f7), Linux x86-64 CPU",
+  "host_ram_gib_reported": 9.7,
+  "run_config": {
+    "raw_prompt": "Once upon a time",
+    "tokens_requested": 9,
+    "greedy": true,
+    "seed_flag": 1,
+    "threads": 4,
+    "workers": 8,
+    "logical_batch": 5,
+    "physical_prefill_batch": 5,
+    "requested_context": 128,
+    "reported_context": 256,
+    "ram_guard_mib": 4096,
+    "cache_mib_each_arm": 256,
+    "max_scheduled_http_body_mib": 14200
+  },
+  "exit_code": 0,
+  "model_mapping": "sparse anonymous sealed-size memfd",
+  "swap": false,
+  "regular_weight_files": false,
+  "elapsed_pair_s": 539.114447963002,
+  "total_route_callbacks_each_arm": 252,
+  "stdout_bytes_equal": true,
+  "stdout_sha256": "e28bdb3927399f5ced4e689f6b9ad0feb78e96274cd01f408be61eaea7fb326d",
+  "limits": "Two cold backend processes, one fixed stage; global LRU first. One synthetic prompt, eight post-first decode steps and uncontrolled WAN. No logits, model quality, chat-scale, GPU or local-resident speed benchmark."
+}

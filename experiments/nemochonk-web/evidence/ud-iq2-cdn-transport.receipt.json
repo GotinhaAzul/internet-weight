@@ -1,0 +1,28 @@
+{
+  "source": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf",
+  "cdn_hostname": "us.aws.cdn.hf.co",
+  "method": "GET only",
+  "checks": [
+    {
+      "spans": 2,
+      "requested_body_payload_bytes": 128,
+      "status": 416,
+      "http_version": "HTTP/2",
+      "response_content_type": "",
+      "response_content_range": null,
+      "byte_equal": false,
+      "body_size": 0,
+      "note": "Did not read body: not a valid multipart-206 response"
+    }
+  ],
+  "warm_connection_single_range_64b_seconds": [
+    0.13453897699946538,
+    0.12955539500399027,
+    0.12925780599471182,
+    0.12900927099690307,
+    0.13012843699834775,
+    0.12979298499703873,
+    0.13159070099936798
+  ],
+  "warm_connection_single_range_median_seconds": 0.12979298499703873
+}

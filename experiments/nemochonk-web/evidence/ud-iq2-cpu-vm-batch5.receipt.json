@@ -1,0 +1,81 @@
+{
+  "case": "Five-position exact prefill union, raw arithmetic smoke test; not a sustained decode or quality benchmark.",
+  "date_utc": "2026-12-20",
+  "platform": "Same Linux x86-64 CPU cloud VM as scalar reference; 9.7 GiB host RAM.",
+  "model": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf",
+  "backend": "version: 1.2.0-dev (build 13554, commit 765f2807b)\nbuilt with GNU 11.4.0 for Linux x86_64",
+  "prompt": "1+1=",
+  "output_tokens_requested": 3,
+  "output_stdout_utf8": "2\n\n1\n\n",
+  "output_stdout_sha256": "a4c30c7663dd61d75dd9c09a0e5cf1b91bb84f66532fc958912033a471ec5095",
+  "workers": 8,
+  "threads": 4,
+  "seed_flag": 1,
+  "temperature": 0,
+  "requested_context": 128,
+  "reported_context": 256,
+  "logical_batch": 5,
+  "physical_batch": 5,
+  "cache_mib": 96,
+  "ram_guard_mib": 4096,
+  "max_http_mib": 6250,
+  "staging_seconds": 78.82643008299056,
+  "first_visible_from_launcher_seconds": 140.70734333399741,
+  "first_visible_from_backend_seconds": 61.880632404005155,
+  "native_prompt_eval_seconds": 61.38054,
+  "native_two_decode_steps_seconds": 42.87903,
+  "elapsed_seconds": 183.77476278299582,
+  "peak_accounted_bytes": 3951480832,
+  "peak_memfd_bytes": 3575296000,
+  "cache_hits": 0,
+  "cache_misses": 1568,
+  "accepted_http_response_body_bytes": 6034386848,
+  "accepted_http_response_count": 3393,
+  "regular_weight_files": false,
+  "swap": false,
+  "all_weight_bytes_from_pinned_ranges": true,
+  "routed_rows_per_layer_by_pass": [
+    5,
+    1,
+    1
+  ],
+  "comparison": {
+    "layers": 28,
+    "prompt_positions": 5,
+    "output_text_equal": true,
+    "old_http_body_bytes": 6673559456,
+    "new_http_body_bytes": 6034386848,
+    "old_successful_requests": 4287,
+    "new_successful_requests": 3393,
+    "batches": [
+      {
+        "first_position": 1,
+        "positions": 5,
+        "exact_layer_unions": 28,
+        "ids_missing": 0,
+        "ids_added": 0,
+        "old_expert_http_bytes": 2275737600,
+        "new_expert_http_bytes": 1636564992
+      },
+      {
+        "first_position": 6,
+        "positions": 1,
+        "exact_layer_unions": 28,
+        "ids_missing": 0,
+        "ids_added": 0,
+        "old_expert_http_bytes": 455147520,
+        "new_expert_http_bytes": 455147520
+      },
+      {
+        "first_position": 7,
+        "positions": 1,
+        "exact_layer_unions": 28,
+        "ids_missing": 0,
+        "ids_added": 0,
+        "old_expert_http_bytes": 455147520,
+        "new_expert_http_bytes": 455147520
+      }
+    ]
+  },
+  "limits": "One cold process per configuration, uncontrolled WAN/CDN conditions; scalar TTFT sampled every ~250 ms and batched every ~50 ms. Both had zero cross-callback expert-cache hits. Only two post-first-token decode steps. No claim about exact logits, other prompts or device performance."
+}
