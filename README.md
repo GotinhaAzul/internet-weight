@@ -40,6 +40,7 @@ See [Recipes](RECIPES.md) for prerequisites, flags, and verified setups.
 | Keep only part of a checkpoint locally | [Gemma 4 E4B BF16: Disk + Web](GUIDE.md#try-disk--web-with-gemma). Check RAM, then a prepared local cache, then HTTP for missing blocks. |
 | Try exact expert paging with an SSD cache | [Gemma 4 26B Q4 hybrid](experiments/gemma26-hybrid/README.md). CPU-only; [recorded full-model runs](experiments/gemma26-hybrid/RESULTS-2026-12-13.md), not a chat preset. |
 | Reproduce the no-weight-file Qwen demos | [Qwen4 35B](experiments/qwen4-web/README.md) or [Qwen3.8 Flash-Next 177B](experiments/qwen3.8-flash-next/README.md). Feasibility runs, not chat presets. |
+| Reproduce the NemoChonk Nano web demo | [NemoChonk Nano 95B](experiments/nemochonk-web/README.md). CPU-only, no on-disk weights; not a chat preset. |
 
 ## Results
 
